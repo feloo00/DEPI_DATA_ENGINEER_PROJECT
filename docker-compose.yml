@@ -1,0 +1,123 @@
+# Full local stack:  docker compose up -d --build
+#   Airflow UI      http://localhost:8080   (admin / admin - local dev only)
+#   Product API     http://localhost:8000/api/v1/products
+#   Warehouse DB    postgresql://etl:etl@localhost:5433/ecommerce_dw
+x-airflow-common: &airflow-common
+  build: .
+  image: ecommerce-etl-airflow:latest
+  env_file:
+    - path: .env
+      required: false
+  environment: &airflow-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@airflow-db:5432/airflow
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+    AIRFLOW__WEBSERVER__EXPOSE_CONFIG: "false"
+    AIRFLOW__SCHEDULER__DAG_DIR_LIST_INTERVAL: "30"
+    WAREHOUSE_DB_URL: postgresql+psycopg2://etl:etl@warehouse-db:5432/ecommerce_dw
+    PRODUCT_API_URL: http://product-api:8000
+    PRODUCT_SITE_URL: http://product-api:8000
+  volumes:
+    - ./dags:/opt/airflow/dags
+    - ./etl:/opt/airflow/etl
+    - ./sql:/opt/airflow/sql
+    - ./data:/opt/airflow/data
+    - airflow-logs:/opt/airflow/logs
+  user: "${AIRFLOW_UID:-50000}:0"
+  depends_on: &airflow-depends
+    airflow-db:
+      condition: service_healthy
+    warehouse-db:
+      condition: service_healthy
+    product-api:
+      condition: service_healthy
+
+services:
+  airflow-db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow
+      POSTGRES_DB: airflow
+    volumes:
+      - airflow-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "airflow"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+  warehouse-db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: etl
+      POSTGRES_PASSWORD: etl
+      POSTGRES_DB: ecommerce_dw
+    ports:
+      - "${WAREHOUSE_PORT:-5433}:5432"
+    volumes:
+      - warehouse-db:/var/lib/postgresql/data
+      - ./sql:/docker-entrypoint-initdb.d:ro    # schema/indexes/views on first start
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "etl", "-d", "ecommerce_dw"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+  product-api:
+    image: python:3.11-slim
+    working_dir: /app
+    command: ["python", "mock_api/server.py"]
+    environment:
+      MOCK_API_FAIL_RATE: "${MOCK_API_FAIL_RATE:-0}"
+    volumes:
+      - ./mock_api:/app/mock_api:ro
+    ports:
+      - "${PRODUCT_API_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+  airflow-init:
+    <<: *airflow-common
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        airflow db migrate &&
+        airflow users create --username "$${_AIRFLOW_WWW_USER_USERNAME:-admin}" \
+          --password "$${_AIRFLOW_WWW_USER_PASSWORD:-admin}" \
+          --firstname Data --lastname Engineer --role Admin --email admin@example.com || true
+    restart: "no"
+
+  airflow-webserver:
+    <<: *airflow-common
+    command: webserver
+    ports:
+      - "${AIRFLOW_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/health"]
+      interval: 15s
+      retries: 10
+    depends_on:
+      <<: *airflow-depends
+      airflow-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    depends_on:
+      <<: *airflow-depends
+      airflow-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+volumes:
+  airflow-db:
+  warehouse-db:
+  airflow-logs:

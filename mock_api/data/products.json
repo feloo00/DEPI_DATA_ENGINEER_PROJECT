@@ -1,0 +1,352 @@
+[
+  {
+    "id": 1001,
+    "title": "  WIRELESS EARBUDS ",
+    "category": "electronics",
+    "brand": "Apex",
+    "price": 162.12,
+    "currency": "USD",
+    "description": "Wireless Earbuds by a trusted brand.",
+    "updated_at": "2026-03-01T08:00:00Z"
+  },
+  {
+    "id": 1002,
+    "title": "Smart Watch",
+    "category": "Electronics",
+    "brand": "Nova",
+    "price": "$170.17",
+    "currency": "USD",
+    "description": "Smart Watch by a trusted brand.",
+    "updated_at": "2026-03-01T08:00:00Z"
+  },
+  {
+    "id": 1003,
+    "title": "Bluetooth Speaker",
+    "category": "Electronics",
+    "brand": "Zenith",
+    "price": 71.23,
+    "currency": "USD",
+    "description": "Bluetooth Speaker by a trusted brand.",
+    "updated_at": "2026-03-01T08:00:00Z"
+  },
+  {
+    "id": 1004,
+    "title": "USB-C Charger",
+    "category": "ELECTRONICS",
+    "brand": "Pulse",
+    "price": "$141.71",
+    "currency": "USD",
+    "description": "USB-C Charger by a trusted brand.",
+    "updated_at": "2026-03-01T08:00:00Z"
+  },
+  {
+    "id": 1005,
+    "title": "Power Bank",
+    "category": "electronics",
+    "brand": "Apex",
+    "price": 198.06,
+    "currency": "USD",
+    "description": "Power Bank by a trusted brand.",
+    "updated_at": "2026-03-01T08:00:00Z"
+  },
+  {
+    "id": 1006,
+    "title": "  MECHANICAL KEYBOARD ",
+    "category": "Electronics",
+    "brand": "Lumen",
+    "price": 96.7,
+    "currency": "USD",
+    "description": "Mechanical Keyboard by a trusted brand.",
+    "updated_at": "2026-03-01T08:00:00Z"
+  },
+  {
+    "id": 1007,
+    "title": "Gaming Mouse",
+    "category": "ELECTRONICS",
+    "brand": "Orbit",
+    "price": "$198.34",
+    "currency": "USD",
+    "description": "Gaming Mouse by a trusted brand.",
+    "updated_at": "2026-03-01T08:00:00Z"
+  },
+  {
+    "id": 1008,
+    "title": "4K Monitor",
+    "category": "electronics",
+    "brand": "Zenith",
+    "price": null,
+    "currency": "USD",
+    "description": "4K Monitor by a trusted brand.",
+    "updated_at": "2026-03-01T08:00:00Z"
+  },
+  {
+    "id": 1009,
+    "title": "Webcam HD",
+    "category": "Electronics",
+    "brand": "Pulse",
+    "price": "$166.83",
+    "currency": "USD",
+    "description": "Webcam HD by a trusted brand.",
+    "updated_at": "2026-03-01T08:00:00Z"
+  },
+  {
+    "id": 1010,
+    "title": "Coffee Maker",
+    "category": "home & kitchen",
+    "brand": "Lumen",
+    "price": 63.03,
+    "currency": "USD",
+    "description": "Coffee Maker by a trusted brand.",
+    "updated_at": "2026-03-01T08:00:00Z"
+  },
+  {
+    "id": 1011,
+    "title": "Air Fryer",
+    "category": "HOME & KITCHEN",
+    "brand": null,
+    "price": 61.25,
+    "currency": "USD",
+    "description": "Air Fryer by a trusted brand.",
+    "updated_at": "2026-03-01T08:00:00Z"
+  },
+  {
+    "id": 1012,
+    "title": "Blender Pro",
+    "category": "home & kitchen",
+    "brand": "Zenith",
+    "price": 104.53,
+    "currency": "USD",
+    "description": "Blender Pro by a trusted brand.",
+    "updated_at": "2026-03-01T08:00:00Z"
+  },
+  {
+    "id": 1013,
+    "title": "Chef Knife Set",
+    "category": "Home & Kitchen",
+    "brand": "Nova",
+    "price": 53.58,
+    "currency": "USD",
+    "description": "Chef Knife Set by a trusted brand.",
+    "updated_at": "2026-03-01T08:00:00Z"
+  },
+  {
+    "id": 1014,
+    "title": "  NON-STICK PAN ",
+    "category": "HOME & KITCHEN",
+    "brand": "Lumen",
+    "price": 82.99,
+    "currency": "USD",
+    "description": "Non-stick Pan by a trusted brand.",
+    "updated_at": "2026-03-01T08:00:00Z"
+  },
+  {
+    "id": 1015,
+    "title": "Electric Kettle",
+    "category": "HOME & KITCHEN",
+    "brand": "Lumen",
+    "price": "$98.88",
+    "currency": "USD",
+    "description": "Electric Kettle by a trusted brand.",
+    "updated_at": "2026-03-01T08:00:00Z"
+  },
+  {
+    "id": 1016,
+    "title": "Vacuum Robot",
+    "category": "HOME & KITCHEN",
+    "brand": "Vertex",
+    "price": 138.69,
+    "currency": "USD",
+    "description": "Vacuum Robot by a trusted brand.",
+    "updated_at": "2026-03-01T08:00:00Z"
+  },
+  {
+    "id": 1017,
+    "title": "Leather Wallet",
+    "category": "FASHION",
+    "brand": "Pulse",
+    "price": "$35.69",
+    "currency": "USD",
+    "description": "Leather Wallet by a trusted brand.",
+    "updated_at": "2026-03-01T08:00:00Z"
+  },
+  {
+    "id": 1018,
+    "title": "Running Shoes",
+    "category": "FASHION",
+    "brand": "Nova",
+    "price": 23.84,
+    "currency": "USD",
+    "description": "Running Shoes by a trusted brand.",
+    "updated_at": "2026-03-01T08:00:00Z"
+  },
+  {
+    "id": 1019,
+    "title": "Denim Jacket",
+    "category": "fashion",
+    "brand": "Pulse",
+    "price": 76.36,
+    "currency": "USD",
+    "description": "Denim Jacket by a trusted brand.",
+    "updated_at": "2026-03-01T08:00:00Z"
+  },
+  {
+    "id": 1020,
+    "title": "Sunglasses",
+    "category": "FASHION",
+    "brand": "Pulse",
+    "price": 85.47,
+    "currency": "USD",
+    "description": "Sunglasses by a trusted brand.",
+    "updated_at": "2026-03-01T08:00:00Z"
+  },
+  {
+    "id": 1021,
+    "title": "Backpack",
+    "category": "fashion",
+    "brand": null,
+    "price": 24.05,
+    "currency": "USD",
+    "description": "Backpack by a trusted brand.",
+    "updated_at": "2026-03-01T08:00:00Z"
+  },
+  {
+    "id": 1022,
+    "title": "Cotton T-Shirt",
+    "category": "Fashion",
+    "brand": "Nova",
+    "price": 89.73,
+    "currency": "USD",
+    "description": "Cotton T-Shirt by a trusted brand.",
+    "updated_at": "2026-03-01T08:00:00Z"
+  },
+  {
+    "id": 1023,
+    "title": "Wool Scarf",
+    "category": "FASHION",
+    "brand": "Lumen",
+    "price": 44.23,
+    "currency": "USD",
+    "description": "Wool Scarf by a trusted brand.",
+    "updated_at": "2026-03-01T08:00:00Z"
+  },
+  {
+    "id": 1024,
+    "title": "Data Engineering 101",
+    "category": "BOOKS",
+    "brand": "Vertex",
+    "price": 43.91,
+    "currency": "USD",
+    "description": "Data Engineering 101 by a trusted brand.",
+    "updated_at": "2026-03-01T08:00:00Z"
+  },
+  {
+    "id": 1025,
+    "title": "Python Cookbook",
+    "category": "books",
+    "brand": "Apex",
+    "price": 8.81,
+    "currency": "USD",
+    "description": "Python Cookbook by a trusted brand.",
+    "updated_at": "2026-03-01T08:00:00Z"
+  },
+  {
+    "id": 1026,
+    "title": "  SQL MASTERY ",
+    "category": "books",
+    "brand": "Pulse",
+    "price": 71.42,
+    "currency": "USD",
+    "description": "SQL Mastery by a trusted brand.",
+    "updated_at": "2026-03-01T08:00:00Z"
+  },
+  {
+    "id": 1027,
+    "title": "Clean Pipelines",
+    "category": "BOOKS",
+    "brand": "Vertex",
+    "price": 15.99,
+    "currency": "USD",
+    "description": "Clean Pipelines by a trusted brand.",
+    "updated_at": "2026-03-01T08:00:00Z"
+  },
+  {
+    "id": 1028,
+    "title": "Statistics Primer",
+    "category": "BOOKS",
+    "brand": "Zenith",
+    "price": 36.06,
+    "currency": "USD",
+    "description": "Statistics Primer by a trusted brand.",
+    "updated_at": "2026-03-01T08:00:00Z"
+  },
+  {
+    "id": 1029,
+    "title": "Yoga Mat",
+    "category": "SPORTS",
+    "brand": "Vertex",
+    "price": 34.25,
+    "currency": "USD",
+    "description": "Yoga Mat by a trusted brand.",
+    "updated_at": "2026-03-01T08:00:00Z"
+  },
+  {
+    "id": 1030,
+    "title": "  DUMBBELL PAIR ",
+    "category": "Sports",
+    "brand": "Apex",
+    "price": 29.08,
+    "currency": "USD",
+    "description": "Dumbbell Pair by a trusted brand.",
+    "updated_at": "2026-03-01T08:00:00Z"
+  },
+  {
+    "id": 1031,
+    "title": "Jump Rope",
+    "category": "Sports",
+    "brand": "Nova",
+    "price": 9.58,
+    "currency": "USD",
+    "description": "Jump Rope by a trusted brand.",
+    "updated_at": "2026-03-01T08:00:00Z"
+  },
+  {
+    "id": 1032,
+    "title": "Water Bottle",
+    "category": "SPORTS",
+    "brand": "Vertex",
+    "price": "$14.74",
+    "currency": "USD",
+    "description": "Water Bottle by a trusted brand.",
+    "updated_at": "2026-03-01T08:00:00Z"
+  },
+  {
+    "id": 1033,
+    "title": "Cycling Helmet",
+    "category": "sports",
+    "brand": "Orbit",
+    "price": 84.78,
+    "currency": "USD",
+    "description": "Cycling Helmet by a trusted brand.",
+    "updated_at": "2026-03-01T08:00:00Z"
+  },
+  {
+    "id": 1034,
+    "title": "  TENNIS RACKET ",
+    "category": "sports",
+    "brand": "Orbit",
+    "price": 24.42,
+    "currency": "USD",
+    "description": "Tennis Racket by a trusted brand.",
+    "updated_at": "2026-03-01T08:00:00Z"
+  },
+  {
+    "id": 1004,
+    "title": "USB-C Charger",
+    "category": "ELECTRONICS",
+    "brand": "Pulse",
+    "price": "$141.71",
+    "currency": "USD",
+    "description": "USB-C Charger by a trusted brand.",
+    "updated_at": "2026-03-01T08:00:00Z"
+  }
+]

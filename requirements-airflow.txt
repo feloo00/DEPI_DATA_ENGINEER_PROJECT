@@ -1,0 +1,5 @@
+# Extra packages for the Airflow image (versions resolved by the Airflow constraints file)
+beautifulsoup4
+pyarrow
+psycopg2-binary
+requests

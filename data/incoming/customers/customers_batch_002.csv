@@ -1,0 +1,56 @@
+customer_id,first_name,last_name,email,phone,city,country,segment,signup_date,updated_at
+C00026,Hassan,Hassan,hassan.hassan26@example.com,00201990490278,Mansoura, EGY ,Small Business,13-Nov-2025,2026-02-05 10:30:00
+C00054,John,Farouk,JOHN.FAROUK54@EXAMPLE.COM,01835523124,Mansoura,Egypt,Consumer,25-Nov-2025,2026-02-04 10:30:00
+C00150,Liam,Saleh,liam.saleh150@example.com,,Mansoura, EGY ,Corporate,2026/01/16,2026-01-16 09:00:00
+C00131,Nour,Saleh,nour.saleh131@example.com,00201233305912,Austin,United States,Consumer,2026-01-18,2026-01-18 09:00:00
+C00054,John,Farouk,JOHN.FAROUK54@EXAMPLE.COM,01835523124,Mansoura,Egypt,Consumer,25-Nov-2025,2026-02-04 10:30:00
+C00129,Hassan,Lee,hassan.lee129@example.com,00201605233027,Dammam,KSA,Consumer,Jan 29 2026,2026-01-29 09:00:00
+C00098,Mia,Kamal,mia.kamal98@example.com,+201431069033,Riyadh,saudi arabia,Corporate,2025-11-19,2026-02-01 10:30:00
+C00140,Sara,Kamal,SARA.KAMAL140@EXAMPLE.COM,,Dammam,SA,Small Business,2026-02-01,2026-02-01 09:00:00
+C00006,Mariam,Nabil,mariam.nabil6@example.com,,Dubai,United Arab Emirates,Consumer,16-Nov-2025,2026-02-06 10:30:00
+C00144,Ava,Lee,ava.lee144@example.com,(01) 816-093068,London,United Kingdom,Corporate,2026-01-28,2026-01-28 09:00:00
+C00130,John,Nabil,john.nabil130@example.com,01618443861,Seattle,USA,Small Business,2026/01/20,2026-01-20 09:00:00
+,Ahmed,Johnson,ahmed.johnson99002@example.com,,London,United Kingdom,Consumer,2026/02/01,2026-02-01 09:00:00
+C00142,Hassan,Ali,hassan.ali142@example.com,(01) 967-275784,Sharjah,AE,Consumer,2026/01/14,2026-01-14 09:00:00
+C00153,Mona,Nabil,mona.nabil153@example.com,+201456350200,Giza,EG,Corporate,17-Jan-2026,2026-01-17 09:00:00
+C00134,Nour,Kamal,nour.kamal134@example.com,+201492151826,Seattle,United States,Corporate,2026-01-14,2026-01-14 09:00:00
+C00126,Ava,Mahmoud,ava.mahmoud126@example.com,00201715399156,Dammam,saudi arabia,Consumer,2026-01-24,2026-01-24 09:00:00
+C00151,Omar,Nabil,omar.nabil151@example.com,+201234143637,Dammam,KSA,Consumer,Jan 17 2026,2026-01-17 09:00:00
+C00123, noah ,Kamal,NOAH.KAMAL123@EXAMPLE.COM,01843579786,,SA,Consumer,2026/02/01,2026-02-01 09:00:00
+C00136,Mona,Ibrahim,mona.ibrahim136@example.com,,Mansoura,egypt,Small Business,2026/01/24,2026-01-24 09:00:00
+C00147,Emma,Farouk,EMMA.FAROUK147@EXAMPLE.COM,+201731882617,Seattle,US,Consumer,01-Feb-2026,2026-02-01 09:00:00
+C00131,Nour,Saleh,nour.saleh131@example.com,00201233305912,Austin,United States,Consumer,2026-01-18,2026-01-18 09:00:00
+C00152,Youssef,Brown,YOUSSEF.BROWN152@EXAMPLE.COM,00201326093106,Alexandria,EG,Corporate,12-Jan-2026,2026-01-12 09:00:00
+C00128,Youssef,Brown,youssef.brown128@example.com,(01) 752-437729,Cairo,egypt,Corporate,Jan 21 2026,2026-01-21 09:00:00
+C00025,Nour,Taylor,nour.taylor25@example.com,00201471746488,London,GB,Consumer,2025/12/01,2026-02-02 10:30:00
+C00125,Mariam,Johnson,mariam.johnson125@example.com,+201783332116,Jeddah,saudi arabia,Corporate,2026-01-30,2026-01-30 09:00:00
+C00133,Noah,Kamal,noah.kamal133@example.com,,Sharjah,United Arab Emirates,Corporate,2026-01-30,2026-01-30 09:00:00
+C00069,Ava,Mostafa,AVA.MOSTAFA69@EXAMPLE.COM,+201616928451,Manchester,GB,Consumer,Nov 10 2025,2026-02-05 10:30:00
+C00148,Emma,Taylor,emma.taylor148@example.com,(01) 417-722560,Sharjah,UAE,Consumer,2026-01-20,2026-01-20 09:00:00
+C00146,Hassan,Smith,hassan.smith146@example.com,+201348079705,Giza,egypt,Corporate,2026-01-23,2026-01-23 09:00:00
+C00154,Hana,Mahmoud,hana.mahmoud154@example.com,(01) 554-110825,Austin,United States,Small Business,Jan 24 2026,2026-01-24 09:00:00
+C00139,Olivia,Kamal,olivia.kamal139@example.com,(01) 418-186151,Giza,EG,Consumer,2026/01/22,2026-01-22 09:00:00
+C00061,Laila,Johnson,laila.johnson61@example.com,00201738347359,Manchester,GB,Corporate,Nov 21 2025,2026-02-06 10:30:00
+C00121,Mariam,Ibrahim,MARIAM.IBRAHIM121@EXAMPLE.COM,+201093771004,New York,USA,Consumer,Jan 30 2026,2026-01-30 09:00:00
+C99102,Youssef,Wilson,not-an-email,,Alexandria, EGY ,Small Business,2026/02/01,2026-02-01 09:00:00
+C00061,Laila,Johnson,laila.johnson61@example.com,00201738347359,Manchester,GB,Corporate,Nov 21 2025,2026-02-06 10:30:00
+C00149,Mona,Saleh,mona.saleh149@example.com,00201023741678,Seattle,USA,Corporate,23-Jan-2026,2026-01-23 09:00:00
+C00134,Nour,Kamal,nour.kamal134@example.com,+201492151826,Seattle,United States,Corporate,2026-01-14,2026-01-14 09:00:00
+C00093,Laila,Ali,laila.ali93@example.com,00201841459332,Mansoura, EGY ,Small Business,Nov 10 2025,2026-02-03 10:30:00
+C00071,Youssef,Ibrahim,youssef.ibrahim71@example.com,+201690927557,Jeddah,SA,Corporate,2025/12/01,2026-02-04 10:30:00
+C00145,Laila,Farouk,LAILA.FAROUK145@EXAMPLE.COM,01506762515,Cairo,egypt,Corporate,16-Jan-2026,2026-01-16 09:00:00
+C00127,Sara,Taylor,sara.taylor127@example.com,+201931952569,Alexandria, EGY ,Corporate,2026/01/24,2026-01-24 09:00:00
+C00098,Mia,Kamal,mia.kamal98@example.com,+201431069033,Riyadh,saudi arabia,Corporate,2025-11-19,2026-02-01 10:30:00
+C00017,Ava,Johnson,ava.johnson17@example.com,00201531473799,Seattle,US,Consumer,08-Nov-2025,2026-02-04 10:30:00
+C00155,Emma,Brown,emma.brown155@example.com,+201129109337,Sharjah,AE,Corporate,2026/01/13,2026-01-13 09:00:00
+C00122,Liam,Wilson,liam.wilson122@example.com,,,US,Corporate,2026-02-01,2026-02-01 09:00:00
+C00137,Mia,Smith,MIA.SMITH137@EXAMPLE.COM,,Alexandria, EGY ,Consumer,Jan 13 2026,2026-01-13 09:00:00
+C00132,Emma,Lee,EMMA.LEE132@EXAMPLE.COM,01859626301,Jeddah,KSA,Small Business,29-Jan-2026,2026-01-29 09:00:00
+C00138,Hassan,Kamal,HASSAN.KAMAL138@EXAMPLE.COM,,Dammam,KSA,Corporate,2026-01-24,2026-01-24 09:00:00
+C00092,Olivia,Adel,OLIVIA.ADEL92@EXAMPLE.COM,(01) 275-304637,Giza,Egypt,Consumer,2025/11/06,2026-02-02 10:30:00
+C00135,Adam,Mahmoud,adam.mahmoud135@example.com,01292087510,Dammam,KSA,Consumer,Jan 16 2026,2026-01-16 09:00:00
+C00143,Omar,Taylor,omar.taylor143@example.com,,New York,US,Small Business,Jan 12 2026,2026-01-12 09:00:00
+C00121,Mariam,Ibrahim,MARIAM.IBRAHIM121@EXAMPLE.COM,+201093771004,New York,USA,Consumer,Jan 30 2026,2026-01-30 09:00:00
+C00020,Sara,Smith,sara.smith20@example.com,+201233749894,Dubai,UAE,Corporate,2025-11-25,2026-02-03 10:30:00
+C00124,John,Johnson,john.johnson124@example.com,01915671649,Dammam,Saudi Arabia,Consumer,31-Jan-2026,2026-01-31 09:00:00
+C00141,Nour,Adel,nour.adel141@example.com,,Seattle,USA,Consumer,31-Jan-2026,2026-01-31 09:00:00
