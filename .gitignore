@@ -10,3 +10,7 @@ venv/
 data/work/
 data/rejected/
 logs/
+
+# downloaded / generated source data (re-created by the pipeline)
+data/source/
+data/landing/

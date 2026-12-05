@@ -1,13 +1,23 @@
 # E-Commerce Data Integration & Analytics Pipeline
 
-An automated, end-to-end batch pipeline that collects **customer, order, transaction and
-product** data from CSV files, a nested JSON export, a REST API and a product website,
-validates and cleans it with **Pandas**, and loads it incrementally into a **PostgreSQL star
-schema** with analytical SQL views. The pipeline is orchestrated by **Apache Airflow**,
-containerised with **Docker Compose**, and tested in **GitHub Actions**.
+An automated, end-to-end batch pipeline built on **real public data**:
+
+* **~100k real orders** from Olist, the Brazilian e-commerce marketplace (customers, orders, items,
+  payments, reviews, products, sellers), published on Hugging Face.
+* **Real Amazon products and customer reviews** from the *Amazon Reviews 2023* dataset (McAuley Lab,
+  UC San Diego), streamed from Hugging Face.
+* **Web scraping** of the Brazilian states table on Wikipedia (population, HDI, capital, area), which
+  enriches the customer and seller geography.
+
+The data is validated and cleaned with **Pandas** and loaded incrementally into a **Microsoft SQL Server
+2022** star schema with SCD Type 2, MERGE upserts, indexes and analytical views. **Apache Airflow**
+orchestrates the pipeline, **Docker Compose** runs it and **GitHub Actions** tests it against a real
+SQL Server.
 
 ```
-Extract ─► Validate ─► Transform ─► Load ─► Quality Check
+                 ┌─ extract_olist  (Hugging Face CSV → monthly CSV/JSON batches)
+init_schema ──►  ├─ extract_amazon (Hugging Face JSONL stream)                    ──► validate ──► transform ──► load ──► quality_check ──► finalize_run
+                 └─ scrape_states  (Wikipedia HTML, robots.txt checked)
 ```
 
 ![Airflow DAG runs](docs/screenshots/airflow_dag_grid.jpg)
@@ -17,10 +27,12 @@ Extract ─► Validate ─► Transform ─► Load ─► Quality Check
 ## Contents
 
 - [Architecture](#architecture)
+- [Data sources](#data-sources)
 - [Repository layout](#repository-layout)
 - [Quick start (Docker)](#quick-start-docker)
+- [Connecting with SSMS](#connecting-with-ssms--azure-data-studio)
 - [Running without Docker](#running-without-docker)
-- [Data sources & data problems handled](#data-sources--data-problems-handled)
+- [Data problems handled](#data-problems-handled)
 - [Data model](#data-model)
 - [Incremental loading](#incremental-loading)
 - [Data-quality checks](#data-quality-checks)
@@ -28,6 +40,7 @@ Extract ─► Validate ─► Transform ─► Load ─► Quality Check
 - [Example analytical queries](#example-analytical-queries)
 - [Testing & CI/CD](#testing--cicd)
 - [Screenshots](#screenshots)
+- [Data licences & attribution](#data-licences--attribution)
 
 ---
 
@@ -35,197 +48,262 @@ Extract ─► Validate ─► Transform ─► Load ─► Quality Check
 
 ```mermaid
 flowchart LR
-    subgraph Sources
-        CSV[/"CSV: customers, orders"/]
-        JSON[/"JSON: payment transactions"/]
-        API["REST API: products"]
-        WEB["Website: ratings & stock"]
+    subgraph Sources["Real data sources"]
+        HF1["Hugging Face: Olist<br/>100k orders (CSV)"]
+        HF2["Hugging Face: Amazon Reviews 2023<br/>All_Beauty (JSONL)"]
+        WIKI["Wikipedia: Brazilian states<br/>(HTML scraping)"]
     end
-    subgraph Airflow["Airflow DAG (daily)"]
-        E[extract] --> V[validate] --> T[transform] --> L[load] --> Q[quality_check]
+    subgraph Landing["data/ landing zone"]
+        LAND[("landing/olist/YYYY_MM/<br/>CSV + nested JSON")]
     end
-    subgraph PG["PostgreSQL warehouse"]
+    subgraph Airflow["Airflow DAG"]
+        E["3 parallel extracts"] --> V[validate] --> T[transform] --> L[load] --> Q[quality_check]
+    end
+    subgraph MSSQL["SQL Server 2022"]
         STG[(staging)] --> DW[(dw star schema)] --> VW[[analytical views]]
         META[(etl metadata:<br/>runs, files, rejects, DQ)]
     end
-    CSV & JSON & API & WEB --> E
+    HF1 --> LAND --> E
+    HF2 & WIKI --> E
     V -. rejected rows .-> META
     L --> STG
     Q -. results .-> META
-    VW --> BI[Analysts / BI]
+    VW --> BI[SSMS / Power BI / analysts]
 ```
 
-Full write-up with stage-by-stage responsibilities: **[docs/architecture.md](docs/architecture.md)**.
-ERD, index and view catalogue: **[docs/erd.md](docs/erd.md)**. Column-level documentation:
+Stage-by-stage write-up: **[docs/architecture.md](docs/architecture.md)**. The ERD, indexes and view
+catalogue are in **[docs/erd.md](docs/erd.md)**; column-level documentation and cleaning rules are in
 **[docs/data_dictionary.md](docs/data_dictionary.md)**.
 
 | Layer | Technology |
 |---|---|
-| Ingestion | `pandas.read_csv`, `pd.json_normalize`, `requests` (retry/backoff), `BeautifulSoup` + `robots.txt` check |
-| Processing | Pandas (validation rules, cleaning, de-duplication, joins, SCD hashing) |
+| Ingestion | `requests` + `urllib3.Retry` (HTTP download / JSONL streaming, ETag change detection), `BeautifulSoup` + `pandas.read_html` + `urllib.robotparser` |
+| Processing | Pandas: validation rules, cleaning, de-duplication, `json_normalize`, joins, aggregations, SCD hashing |
 | Hand-off between tasks | Parquet files in `data/work/<run_id>/` |
-| Storage | PostgreSQL 16 – `staging`, `dw` (star schema), `etl` (metadata) |
-| Orchestration | Apache Airflow 2.10 (LocalExecutor) |
-| Packaging / CI | Docker, Docker Compose, GitHub Actions |
+| Storage | **Microsoft SQL Server 2022** with schemas `staging`, `dw` (star schema) and `etl` (metadata); driver `pymssql` via SQLAlchemy |
+| Orchestration | Apache Airflow 2.10 (LocalExecutor, parallel extract tasks) |
+| Packaging / CI | Docker, Docker Compose, GitHub Actions (SQL Server service container) |
+
+## Data sources
+
+| Source | What | Ingestion |
+|---|---|---|
+| [Olist Brazilian E-Commerce](https://huggingface.co/datasets/bulutttt/olist-raw-data) | 99,441 orders, 112,650 order items, 103,886 payments, 99,224 reviews, 32,951 products, 3,095 sellers (Sep 2016 – Oct 2018) | Downloaded once over HTTPS, then **replayed as 25 monthly batches** into `data/landing/olist/YYYY_MM/`, each with `orders.csv`, `order_items.csv`, `customers.csv`, `reviews.csv` and `payments.json` (nested JSON). Every Airflow run ingests the next unprocessed months, the way a daily export from an operational system would arrive. |
+| [Amazon Reviews 2023](https://huggingface.co/datasets/McAuley-Lab/Amazon-Reviews-2023), category *All_Beauty* | Real Amazon product metadata (title, store, price, rating) and customer reviews (rating, verified purchase, helpful votes, text) | Streamed as JSON Lines (default: the first 20,000 products and the matching reviews among the first 150,000). The remote ETag is stored, so the source is only re-read when it changes. |
+| [Wikipedia: Federative units of Brazil](https://en.wikipedia.org/wiki/Federative_units_of_Brazil) | 27 states: code, capital, area, population, HDI | **Web scraping**: `robots.txt` is checked first, then the page is fetched with a descriptive User-Agent and the table is parsed with BeautifulSoup. |
+
+> **Why not scrape amazon.com directly?** Amazon's conditions of use and its `robots.txt` forbid
+> automated scraping, and the site blocks bots with CAPTCHAs. The pipeline uses *Amazon Reviews 2023*
+> instead, which is the published, permitted way to work with real Amazon data. Web scraping is shown on
+> a site that allows it (Wikipedia, with the `robots.txt` check built in).
 
 ## Repository layout
 
 ```
-├── dags/ecommerce_etl_dag.py      Airflow DAG (retries, callbacks, XCom stats)
+├── dags/ecommerce_etl_dag.py      Airflow DAG (parallel extracts, retries, callbacks, XCom stats)
 ├── etl/                           Python ETL package
 │   ├── config.py                  settings from environment variables
-│   ├── extract.py                 CSV / JSON / REST API / web scraping
-│   ├── validate.py                schema contract + row rules + quarantine
+│   ├── sources/
+│   │   ├── http.py                HTTP session with retry/backoff, streaming download, ETag
+│   │   ├── olist.py               Hugging Face download + monthly landing (CSV + nested JSON)
+│   │   ├── amazon.py              Amazon Reviews 2023 JSONL streaming
+│   │   └── wikipedia.py           robots.txt-aware scraper for the Brazilian states table
+│   ├── extract.py                 extract tasks → raw parquet + manifest
+│   ├── validate.py                schema contract + row rules + quarantine + reject threshold
 │   ├── cleaning.py                reusable vectorised cleaning functions
-│   ├── transform.py               Pandas transformations & joins
-│   ├── load.py                    transactional, incremental load (SCD1 / SCD2 / upserts)
-│   ├── quality.py                 post-load data-quality checks
-│   ├── db.py, utils.py, logger.py helpers (engine, retry, parquet, logging)
+│   ├── transform.py               Pandas transformations, aggregations & joins
+│   ├── load.py                    one-transaction incremental load (MERGE, SCD1, SCD2)
+│   ├── quality.py                 16 post-load data-quality checks
+│   ├── db.py, utils.py, logger.py helpers (engine, CREATE DATABASE, GO-batch runner, retry, parquet)
 │   └── pipeline.py                stage entry points + CLI
 ├── sql/
-│   ├── 01_schema.sql              schemas, tables, constraints, dim_date seed
-│   ├── 02_indexes.sql             indexes on frequently queried fields
-│   ├── 03_views.sql               analytical views
+│   ├── 01_schema.sql              schemas, tables, constraints, dim_date seed (T-SQL)
+│   ├── 02_indexes.sql             15 indexes (covering, filtered unique)
+│   ├── 03_views.sql               11 analytical views
 │   └── analysis/sample_queries.sql
-├── data/incoming/                 sample input datasets (3 batches per source)
-├── mock_api/                      mock product REST API + catalog website (stdlib only)
-├── scripts/                       sample-data generator, DAG integrity check
-├── tests/                         unit tests + end-to-end integration test
+├── data/sample/olist/             real Olist subset (3 months, ~1,100 orders) for tests / offline runs
+├── scripts/                       sample-data builder, DAG integrity check
+├── tests/                         unit tests + end-to-end integration test on SQL Server
 ├── docs/                          architecture, ERD, data dictionary, screenshots
 ├── Dockerfile, docker-compose.yml
 └── .github/workflows/ci.yml
 ```
 
+`data/source/`, `data/landing/`, `data/work/` and `data/rejected/` are created at runtime and are not committed.
+
 ## Quick start (Docker)
 
-Requirements: Docker Desktop (or Docker Engine + Compose v2.24+).
+Requirements: Docker Desktop (or Docker Engine + Compose v2.24+), about 4 GB of free RAM for SQL Server, and internet access.
 
 ```bash
-cp .env.example .env          # change host ports in .env if 5433/8000/8080 are taken
-docker compose up -d --build  # Airflow, 2x PostgreSQL, mock product API
+cp .env.example .env          # change MSSQL_SA_PASSWORD / ports here if needed
+docker compose up -d --build  # SQL Server 2022, Airflow (webserver + scheduler), Airflow metadata DB
 ```
 
 | What | Where |
 |---|---|
-| Airflow UI | http://localhost:8080 – user `admin` / password `admin` (local dev only) |
-| Product API | http://localhost:8000/api/v1/products?page=1 |
-| Product website | http://localhost:8000/catalog/page/1 |
-| Warehouse | `postgresql://etl:etl@localhost:5433/ecommerce_dw` |
+| Airflow UI | http://localhost:8080 (user `admin`, password `admin`; local development only) |
+| SQL Server warehouse | `localhost,14330`, login `sa`, password from `.env` (`MSSQL_SA_PASSWORD`), database `ecommerce_dw` |
 
-In the Airflow UI un-pause **`ecommerce_etl_pipeline`** and trigger it. Each run loads the
-oldest *unprocessed* batch (`ETL_MAX_BATCHES_PER_RUN=1`), so three runs load January, February
-and March; a fourth run finds no new files and changes nothing. From the CLI:
+In the Airflow UI, un-pause **`ecommerce_etl_pipeline`** and trigger it. The first run downloads Olist
+(about 60 MB), lands the monthly batches and loads the 6 oldest months (`ETL_MAX_BATCHES_PER_RUN=6`);
+it also loads the Amazon and Wikipedia data. Each further run loads the next 6 months, so 5 runs load
+all 25 months. A run after that finds no new files and changes nothing. From the CLI:
 
 ```bash
 docker compose exec airflow-scheduler airflow dags unpause ecommerce_etl_pipeline
 docker compose exec airflow-scheduler airflow dags trigger ecommerce_etl_pipeline
-docker compose exec warehouse-db psql -U etl -d ecommerce_dw -c "SELECT * FROM etl.vw_run_summary"
+docker compose exec warehouse-db /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "<password>" \
+  -d ecommerce_dw -Q "SELECT * FROM etl.vw_run_summary"
 ```
 
-To see the retry logic in action set `MOCK_API_FAIL_RATE=0.3` in `.env` and
-`docker compose up -d product-api` – the API then answers 30 % of requests with HTTP 503.
+Useful settings in `.env`:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `OLIST_SOURCE` | `huggingface` | `sample` = use the committed subset in `data/sample/olist` (offline) |
+| `ETL_MAX_BATCHES_PER_RUN` | `6` | monthly batches loaded per run |
+| `AMAZON_CATEGORY` | `All_Beauty` | any category of Amazon Reviews 2023 |
+| `AMAZON_MAX_PRODUCTS` / `AMAZON_MAX_REVIEWS` | `20000` / `150000` | streaming caps |
+| `ETL_MAX_REJECT_RATIO` | `0.05` | validation fails if more than 5% of a dataset is rejected |
+| `WAREHOUSE_PORT` / `AIRFLOW_PORT` | `14330` / `8080` | host ports |
+
+## Connecting with SSMS / Azure Data Studio
+
+* **Server name:** `localhost,14330` (note the comma)
+* **Authentication:** SQL Server Authentication, login `sa`, password from `.env`
+* **Options:** tick *Trust server certificate*
+* Open `sql/analysis/sample_queries.sql` and run the queries.
 
 ## Running without Docker
 
+You need a reachable SQL Server (for example `docker compose up -d warehouse-db`) and Python 3.11.
+
 ```bash
 pip install -r requirements.txt
-python mock_api/server.py &                         # product API + website on :8000
-export WAREHOUSE_DB_URL=postgresql+psycopg2://etl:etl@localhost:5433/ecommerce_dw
-python -m etl.pipeline run                          # all stages, one batch
+export WAREHOUSE_DB_URL="mssql+pymssql://sa:<password>@127.0.0.1:14330/ecommerce_dw"
+python -m etl.pipeline init-db                      # database, schemas, tables, indexes, views
+python -m etl.pipeline run                          # all stages, next batches
 python -m etl.pipeline stage validate --run-id X    # or a single stage
 ```
 
-`python scripts/generate_sample_data.py` regenerates the sample inputs deterministically.
+`python scripts/build_sample_data.py` rebuilds the committed sample subset from the full Olist download.
 
-## Data sources & data problems handled
+## Data problems handled
 
-| Source | Format | Problems deliberately present in the sample data | Handling |
-|---|---|---|---|
-| Customers | CSV, 3 batches | exact & case-only duplicates, missing IDs, invalid emails, empty cities, `EG/egypt/ EGY ` country spellings, 4 phone formats, 5 date formats, **changed records** (moved city / new segment) | reject missing IDs, null invalid emails, `Unknown` for empty city, country map, E.164 phones, multi-format date parser, newest record wins, **SCD Type 2** |
-| Orders | CSV, 3 batches (order lines) | duplicate lines, `$` prices, `15%` / empty discounts, mixed-case statuses (`Canceled`/`cancelled`), negative or missing quantity, unknown product, unparseable date, **status updates of earlier orders** | rule-based rejection, money/percent parsers, status mapping, de-dup on `(order_id, line_number)`, **upsert** |
-| Transactions | nested JSON | duplicate deliveries, failed + retried payments, `usd`/`USD`, missing transaction ID, negative amount | `json_normalize`, de-dup on `transaction_id`, successful payment beats failed, rejects |
-| Products | paginated REST API | duplicate product, `$` prices, missing price, missing brand, `  UPPERCASE ` titles, inconsistent category case | de-dup, price imputation (category median, flagged `price_imputed`), `Unknown` brand, title case |
-| Product page | HTML website | ratings / reviews / stock as free text (`Only 3 left`) | `robots.txt` honoured, BeautifulSoup parsing, regex extraction, joined to products |
+All of these come from the real data; nothing was injected.
 
-Rows that fail validation are never silently dropped: they are written to
-`data/rejected/<run_id>/*.csv` **and** `etl.rejected_records` with the list of failed rules.
+| Problem in the real data | Handling |
+|---|---|
+| Olist issues a new `customer_id` for every order; the person is `customer_unique_id` | the customer dimension is keyed on the person; orders are mapped through a `customer_id → unique_id` map |
+| The same person appears with **different addresses over time** | **SCD Type 2** in `dim_customer`; each sale points to the address valid at purchase time |
+| Cities written as `sao paulo`, `São Paulo`, `SAO PAULO` | accents stripped, trimmed, title case |
+| Orders with several payments (credit card + voucher) | `json_normalize` of the nested JSON, then aggregated per order (main type = highest value, voucher flag, total paid) |
+| Several reviews for one order, duplicated review rows | de-duplication, mean score per order |
+| Portuguese product categories, some missing or untranslated | joined to the translation table, humanised fallback, `Unknown` |
+| Column-name typos in the source (`product_name_lenght`) | fixed in the transform |
+| Orders without delivery date (canceled, shipped) | `is_delivered` / `is_late` flags; `delivery_days` left NULL |
+| Payments that don't match the order total | `order_payment_mismatch_ratio` warning check |
+| Amazon: HTML entities in titles, missing prices, epoch-millisecond timestamps, no review ID | unescaping, NULL prices allowed (warning check), timestamp conversion, `review_id = md5(user, asin, ts)` |
+| Amazon reviews of products that failed validation | rejected as `product_unknown` before the load |
+| Wikipedia: two-level table headers, footnote markers, a "Brazil" total row | header flattening, regex cleaning, total row filtered |
+
+Rows that fail validation are never silently dropped. They are written to `data/rejected/<run_id>/*.csv`
+**and** to `etl.rejected_records`, together with the names of the failed rules.
 
 ## Data model
 
-Star schema in the `dw` schema (see [docs/erd.md](docs/erd.md)):
+A star schema in the `dw` schema (see [docs/erd.md](docs/erd.md)):
 
-* **`fact_sales`** – one row per order line: quantity, unit price, discount, gross/discount/net amount, order & payment status.
-* **`dim_customer`** – SCD Type 2 (`valid_from`, `valid_to`, `is_current`, `row_hash`); facts point to the version valid on the order date.
-* **`dim_product`** – SCD Type 1, API attributes + scraped rating/reviews/stock.
-* **`dim_date`** – calendar attributes (day, week, month, quarter, year, weekend flag).
+* **`fact_sales`** has one row per order item: price, freight, item total, payment type and installments, review score, delivery days, and the late/delivered flags.
+* **`dim_customer`** is SCD Type 2 (`valid_from`, `valid_to`, `is_current`, `row_hash`), with a filtered unique index for one current row per person.
+* **`dim_product`** and **`dim_seller`** are SCD Type 1.
+* **`dim_date`** holds calendar attributes (ISO week, quarter, weekend flag, `year_month`).
+* **`dim_state`** is the scraped outrigger with population, HDI and region.
+* An **Amazon benchmark area** (`dim_amazon_product`, `fact_amazon_review`) is compared with Olist in `vw_rating_benchmark`.
 
 ## Incremental loading
 
-1. `etl.file_registry` remembers every loaded file by name **and MD5 checksum** → re-runs skip loaded files, corrected files are re-processed.
-2. Every table is loaded with an upsert on its business key → re-processing is idempotent.
-3. The whole load is one database transaction → a failed load leaves no partial data and the batch is retried.
+1. `etl.file_registry` remembers every landed file (`olist/2017_03/orders.csv`) by name **and MD5
+   checksum**. It also stores master-data snapshots, the Amazon source version (ETag) and the hash of
+   the scraped table. Already-loaded entries are skipped and changed ones are re-processed.
+2. Every table is written with `MERGE` (or `INSERT … WHERE NOT EXISTS`) on its business key, so
+   re-processing is idempotent.
+3. The whole load is **one SQL Server transaction**. A failed load leaves no partial data, and the
+   batch is picked up again by the retry.
 
 ## Data-quality checks
 
-Validation (before load) – schema contract per source, 20 row-level rules, reject-ratio
-threshold (`ETL_MAX_REJECT_RATIO`, default 10 %).
+**Validation (before load):** a schema contract for 11 datasets, 33 row rules (ID format,
+references between orders, items, payments, reviews and Amazon products, value ranges, states) and a
+reject-ratio threshold.
 
-Quality check (after load) – stored in `etl.dq_results`:
+**Quality check (after load):** 16 checks stored in `etl.dq_results`.
 
 | Check | Severity |
 |---|---|
-| fact table not empty | error |
-| every cleaned order line of the batch is in the fact | error |
-| batch revenue reconciles staging ↔ fact | error |
-| no orphan foreign keys | error |
-| `gross − discount = net`, `qty × price = gross`, no negative revenue | error |
-| SCD2: exactly one current row per customer, no overlapping validity windows | error |
-| product business key unique, every product has a price | error |
-| imputed-price ratio, missing-email ratio, pending-payment ratio, paid ≠ ordered amount | warning |
+| fact not empty; every cleaned item of the batch reached the fact; batch revenue reconciles staging ↔ fact | error |
+| every cleaned Amazon review reached the fact; no orphan Amazon reviews | error |
+| no orphan foreign keys; `item_total = price + freight` | error |
+| SCD2: fact points to the version valid at purchase time; one current version; no overlapping windows | error |
+| 27 states scraped; every customer state exists in `dim_state` | error |
+| payment ≠ order total ratio, unknown-category ratio, sales without review, Amazon missing price | warning |
 
 ## Error handling, retries & logging
 
-* **HTTP** – `urllib3.Retry` (3 retries, exponential backoff, on 429/5xx) for the API and website.
-* **Database** – `@retry` decorator with backoff for schema setup; connection `pool_pre_ping`.
-* **Airflow** – `retries=3` with exponential backoff (max 10 min), `execution_timeout`, `max_active_runs=1`;
-  `on_retry_callback` logs, `on_failure_callback` writes the error to `etl.pipeline_runs`.
-* **Fail fast on bad data** – schema drift or too many rejects fail the `validate` task (only 1 retry: bad data does not fix itself).
-* **Logging** – structured `etl.*` loggers in every module, visible in the Airflow task logs.
+* **HTTP:** `urllib3.Retry` (3 retries, exponential backoff, on 429/5xx), timeouts, and atomic downloads (`.part` file, then rename).
+* **SQL Server:** `@retry` with backoff while the container starts (`CREATE DATABASE` on the first run), and `pool_pre_ping`.
+* **Airflow:** retries with exponential backoff (3 for extracts, 1 for data checks), `execution_timeout` and `max_active_runs=1`. `on_retry_callback` logs each retry and `on_failure_callback` writes the error to `etl.pipeline_runs`.
+* **Fail fast on bad data:** schema drift or too many rejects fail the `validate` task.
+* **Logging:** `etl.*` loggers in every module, visible in the Airflow task logs. Monitoring is in `etl.vw_run_summary`.
 
 ## Example analytical queries
 
 ```sql
--- monthly revenue per category with month-over-month growth
-SELECT * FROM dw.vw_monthly_category_sales ORDER BY year_month, revenue DESC;
+-- monthly KPIs with month-over-month growth
+SELECT year_month, orders, revenue, avg_order_value, mom_growth_pct FROM dw.vw_monthly_sales ORDER BY year_month;
 
--- top 10 products
-SELECT product_name, category, units_sold, revenue FROM dw.vw_top_products WHERE revenue_rank <= 10;
+-- revenue per 1,000 inhabitants (population scraped from Wikipedia)
+SELECT state, state_name, revenue, population, revenue_per_1000_inhabitants
+FROM dw.vw_sales_by_state ORDER BY revenue_per_1000_inhabitants DESC;
 
--- most valuable customers
-SELECT customer_id, full_name, country, total_orders, lifetime_revenue
-FROM dw.vw_customer_lifetime_value ORDER BY lifetime_revenue DESC LIMIT 10;
+-- do late deliveries hurt review scores?
+SELECT state, late_pct, score_on_time, score_late FROM dw.vw_delivery_performance ORDER BY late_pct DESC;
+
+-- Olist health & beauty vs. Amazon beauty: star-rating distribution
+SELECT * FROM dw.vw_rating_benchmark ORDER BY stars;
 ```
 
-More in [sql/analysis/sample_queries.sql](sql/analysis/sample_queries.sql).
+There are 16 more queries in [sql/analysis/sample_queries.sql](sql/analysis/sample_queries.sql).
 
 ## Testing & CI/CD
 
 ```bash
-pytest -q                                   # unit tests (cleaning, validation, transforms)
-RUN_INTEGRATION_TESTS=1 WAREHOUSE_DB_URL=postgresql+psycopg2://etl:etl@localhost:5433/ecommerce_dw \
-  pytest tests/test_integration_pipeline.py # 3 incremental runs + idempotent re-run on PostgreSQL
+pytest -q tests --ignore=tests/test_integration_pipeline.py   # unit tests
+RUN_INTEGRATION_TESTS=1 WAREHOUSE_DB_URL="mssql+pymssql://sa:<password>@127.0.0.1:14330/ecommerce_dw" \
+  pytest tests/test_integration_pipeline.py                   # 3 incremental runs + idempotent re-run
 ```
 
-`.github/workflows/ci.yml` runs on every push / pull request:
+`.github/workflows/ci.yml` runs on every push and pull request:
 
-1. **lint-and-unit-tests** – `ruff` + unit tests.
-2. **integration-tests** – PostgreSQL service container, sample-data reproducibility check, full pipeline test.
-3. **docker-and-dag** – builds the Airflow image, checks the DAG imports with the expected task order, validates the compose file.
+1. **lint-and-unit-tests:** `ruff` plus the unit tests.
+2. **integration-tests:** a SQL Server 2022 service container runs the full pipeline on the sample data. It does three monthly runs (with real SCD2 address changes), then a re-run that must change nothing.
+3. **docker-and-dag:** builds the Airflow image, checks that the DAG imports with the expected dependencies, and validates the compose file.
 
 ## Screenshots
 
 | | |
 |---|---|
-| DAG grid – successful runs | ![grid](docs/screenshots/airflow_dag_grid.jpg) |
-| DAG graph | ![graph](docs/screenshots/airflow_dag_graph.jpg) |
-| Task log (quality checks) | ![log](docs/screenshots/airflow_task_log.jpg) |
+| DAG grid: successful incremental runs | ![grid](docs/screenshots/airflow_dag_grid.jpg) |
+| DAG graph: parallel extracts | ![graph](docs/screenshots/airflow_dag_graph.jpg) |
+| Task log: quality checks | ![log](docs/screenshots/airflow_task_log.jpg) |
+
+## Data licences & attribution
+
+* **Olist Brazilian E-Commerce Public Dataset** by Olist, licensed
+  [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). It is used here for
+  non-commercial, educational purposes. The Hugging Face mirror is `bulutttt/olist-raw-data`.
+* **Amazon Reviews 2023**, McAuley Lab (UC San Diego). Hou et al., *Bridging Language and Items for
+  Retrieval and Recommendation*, arXiv:2403.03952 (2024). Used for research and education.
+* **Wikipedia**, "Federative units of Brazil", licensed
+  [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).

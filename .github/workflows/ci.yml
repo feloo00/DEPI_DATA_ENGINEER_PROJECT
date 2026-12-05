@@ -9,14 +9,14 @@ jobs:
   lint-and-unit-tests:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
           cache: pip
       - run: pip install -r requirements.txt
       - name: Lint
-        run: ruff check etl dags tests scripts mock_api
+        run: ruff check .
       - name: Unit tests
         run: pytest -q tests --ignore=tests/test_integration_pipeline.py
 
@@ -24,37 +24,35 @@ jobs:
     needs: lint-and-unit-tests
     runs-on: ubuntu-latest
     services:
-      postgres:
-        image: postgres:16
+      mssql:
+        image: mcr.microsoft.com/mssql/server:2022-latest
         env:
-          POSTGRES_USER: etl
-          POSTGRES_PASSWORD: etl
-          POSTGRES_DB: ecommerce_dw
-        ports: ["5433:5432"]
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: Etl_Ci_2026x
+        ports: ["14330:1433"]
         options: >-
-          --health-cmd "pg_isready -U etl" --health-interval 5s --health-retries 10
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P Etl_Ci_2026x -Q 'SELECT 1' -b"
+          --health-interval 10s --health-timeout 5s --health-retries 20 --health-start-period 20s
     env:
       RUN_INTEGRATION_TESTS: "1"
-      WAREHOUSE_DB_URL: postgresql+psycopg2://etl:etl@127.0.0.1:5433/ecommerce_dw
+      WAREHOUSE_DB_URL: mssql+pymssql://sa:Etl_Ci_2026x@127.0.0.1:14330/ecommerce_dw_ci
+      AMAZON_MAX_PRODUCTS: "1000"
+      AMAZON_MAX_REVIEWS: "10000"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
           cache: pip
       - run: pip install -r requirements.txt
-      - name: Sample data is reproducible
-        run: |
-          python scripts/generate_sample_data.py
-          git diff --exit-code -- data mock_api
-      - name: End-to-end pipeline (3 incremental runs + idempotent re-run)
+      - name: End-to-end pipeline on SQL Server (3 monthly runs + idempotent re-run)
         run: pytest -v tests/test_integration_pipeline.py
 
   docker-and-dag:
     needs: lint-and-unit-tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Build Airflow image
         run: docker build -t ecommerce-etl-airflow:ci .
       - name: DAG imports without errors

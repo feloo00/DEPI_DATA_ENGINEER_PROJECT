@@ -1,7 +1,6 @@
-# Full local stack:  docker compose up -d --build
-#   Airflow UI      http://localhost:8080   (admin / admin - local dev only)
-#   Product API     http://localhost:8000/api/v1/products
-#   Warehouse DB    postgresql://etl:etl@localhost:5433/ecommerce_dw
+# Full local stack:  cp .env.example .env && docker compose up -d --build
+#   Airflow UI      http://localhost:8080          (admin / admin - local dev only)
+#   SQL Server      localhost,14330  (SSMS / Azure Data Studio: user sa, password from .env)
 x-airflow-common: &airflow-common
   build: .
   image: ecommerce-etl-airflow:latest
@@ -15,9 +14,7 @@ x-airflow-common: &airflow-common
     AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
     AIRFLOW__WEBSERVER__EXPOSE_CONFIG: "false"
     AIRFLOW__SCHEDULER__DAG_DIR_LIST_INTERVAL: "30"
-    WAREHOUSE_DB_URL: postgresql+psycopg2://etl:etl@warehouse-db:5432/ecommerce_dw
-    PRODUCT_API_URL: http://product-api:8000
-    PRODUCT_SITE_URL: http://product-api:8000
+    WAREHOUSE_DB_URL: mssql+pymssql://sa:${MSSQL_SA_PASSWORD:-Etl_Local_2026x}@warehouse-db:1433/ecommerce_dw
   volumes:
     - ./dags:/opt/airflow/dags
     - ./etl:/opt/airflow/etl
@@ -30,10 +27,9 @@ x-airflow-common: &airflow-common
       condition: service_healthy
     warehouse-db:
       condition: service_healthy
-    product-api:
-      condition: service_healthy
 
 services:
+  # Airflow's own metadata database (not the warehouse)
   airflow-db:
     image: postgres:16
     environment:
@@ -48,37 +44,23 @@ services:
       retries: 10
     restart: unless-stopped
 
+  # The data warehouse: Microsoft SQL Server 2022 (Developer edition)
   warehouse-db:
-    image: postgres:16
+    image: mcr.microsoft.com/mssql/server:2022-latest
     environment:
-      POSTGRES_USER: etl
-      POSTGRES_PASSWORD: etl
-      POSTGRES_DB: ecommerce_dw
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:-Etl_Local_2026x}
     ports:
-      - "${WAREHOUSE_PORT:-5433}:5432"
+      - "${WAREHOUSE_PORT:-14330}:1433"
     volumes:
-      - warehouse-db:/var/lib/postgresql/data
-      - ./sql:/docker-entrypoint-initdb.d:ro    # schema/indexes/views on first start
+      - warehouse-db:/var/opt/mssql
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "etl", "-d", "ecommerce_dw"]
-      interval: 5s
-      retries: 10
-    restart: unless-stopped
-
-  product-api:
-    image: python:3.11-slim
-    working_dir: /app
-    command: ["python", "mock_api/server.py"]
-    environment:
-      MOCK_API_FAIL_RATE: "${MOCK_API_FAIL_RATE:-0}"
-    volumes:
-      - ./mock_api:/app/mock_api:ro
-    ports:
-      - "${PRODUCT_API_PORT:-8000}:8000"
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
-      interval: 5s
-      retries: 10
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q \"SELECT 1\" -b -o /dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
     restart: unless-stopped
 
   airflow-init:

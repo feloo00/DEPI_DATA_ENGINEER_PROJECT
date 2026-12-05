@@ -1,10 +1,11 @@
 # Runtime dependencies of the ETL package (local runs / CI)
 pandas>=2.1
 SQLAlchemy>=1.4,<2.1
-psycopg2-binary>=2.9
+pymssql>=2.2.8
 pyarrow>=14
 requests>=2.31
 beautifulsoup4>=4.12
+lxml>=4.9
 
 # development
 pytest>=8

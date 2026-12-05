@@ -1,8 +1,8 @@
-"""QUALITY CHECK stage - post-load data-quality tests on the warehouse.
+"""QUALITY CHECK stage - post-load data-quality tests on the warehouse (T-SQL).
 
-Each check is a SQL query returning one number (the "observed value") and a rule
-deciding whether that number passes. Results are stored in ``etl.dq_results``.
-A failed check with severity ``error`` fails the run; ``warning`` only logs.
+Each check is a query returning one number (the observed value) and a rule deciding whether
+it passes. Results are stored in ``etl.dq_results``. A failed ``error`` check fails the run;
+a failed ``warning`` check is only logged / recorded.
 """
 from __future__ import annotations
 
@@ -32,69 +32,80 @@ class Check:
 
 
 CHECKS: list[Check] = [
-    Check("fact_sales_not_empty",
-          "SELECT count(*) FROM dw.fact_sales",
-          lambda v: v > 0, description="fact table has rows"),
-    Check("batch_lines_all_loaded",
-          """SELECT count(*) FROM staging.batch_sales s
-             LEFT JOIN dw.fact_sales f USING (order_id, line_number)
-             WHERE f.sales_key IS NULL""",
-          lambda v: v == 0, description="every cleaned order line of this batch reached the fact"),
+    # --- completeness & reconciliation (this batch) ---------------------------------
+    Check("fact_sales_not_empty", "SELECT COUNT(*) FROM dw.fact_sales", lambda v: v > 0,
+          description="fact table has rows"),
+    Check("batch_items_all_loaded",
+          """SELECT COUNT(*) FROM staging.batch_sales s
+             WHERE NOT EXISTS (SELECT 1 FROM dw.fact_sales f
+                               WHERE f.order_id = s.order_id AND f.order_item_id = s.order_item_id)""",
+          lambda v: v == 0, description="every cleaned order item of this batch reached the fact"),
     Check("batch_revenue_reconciles",
-          """SELECT coalesce(abs(sum(s.net_amount) - sum(f.net_amount)), 0)
-             FROM staging.batch_sales s JOIN dw.fact_sales f USING (order_id, line_number)""",
-          lambda v: v < 0.01, description="net amount in staging == net amount in fact"),
+          """SELECT ABS(ISNULL(SUM(s.price), 0) - ISNULL(SUM(f.price), 0))
+             FROM staging.batch_sales s
+             JOIN dw.fact_sales f ON f.order_id = s.order_id AND f.order_item_id = s.order_item_id""",
+          lambda v: v < 0.01, description="price total in staging == price total in fact"),
+    Check("amazon_batch_reviews_loaded",
+          """SELECT COUNT(*) FROM staging.batch_amazon_reviews r
+             WHERE NOT EXISTS (SELECT 1 FROM dw.fact_amazon_review x WHERE x.review_id = r.review_id)""",
+          lambda v: v == 0, description="every cleaned Amazon review reached the fact"),
+    # --- integrity --------------------------------------------------------------------
     Check("fact_orphan_keys",
-          """SELECT count(*) FROM dw.fact_sales f
-             LEFT JOIN dw.dim_customer c ON c.customer_key = f.customer_key
-             LEFT JOIN dw.dim_product  p ON p.product_key  = f.product_key
-             LEFT JOIN dw.dim_date     d ON d.date_key     = f.date_key
-             WHERE c.customer_key IS NULL OR p.product_key IS NULL OR d.date_key IS NULL""",
+          """SELECT COUNT(*) FROM dw.fact_sales f
+             WHERE NOT EXISTS (SELECT 1 FROM dw.dim_customer c WHERE c.customer_key = f.customer_key)
+                OR NOT EXISTS (SELECT 1 FROM dw.dim_product p WHERE p.product_key = f.product_key)
+                OR NOT EXISTS (SELECT 1 FROM dw.dim_seller s WHERE s.seller_key = f.seller_key)
+                OR NOT EXISTS (SELECT 1 FROM dw.dim_date d WHERE d.date_key = f.date_key)""",
           lambda v: v == 0, description="referential integrity fact -> dimensions"),
     Check("fact_amounts_consistent",
-          """SELECT count(*) FROM dw.fact_sales
-             WHERE net_amount < 0 OR abs(gross_amount - discount_amount - net_amount) > 0.01
-                OR abs(quantity * unit_price - gross_amount) > 0.01""",
-          lambda v: v == 0, description="gross - discount = net, no negative revenue"),
+          "SELECT COUNT(*) FROM dw.fact_sales WHERE ABS(price + freight_value - item_total) > 0.01",
+          lambda v: v == 0, description="item_total = price + freight"),
+    Check("fact_customer_version_matches_order_date",
+          """SELECT COUNT(*) FROM dw.fact_sales f JOIN dw.dim_customer c ON c.customer_key = f.customer_key
+             WHERE f.purchase_ts < c.valid_from OR f.purchase_ts >= c.valid_to""",
+          lambda v: v == 0, description="SCD2: facts point to the version valid at purchase time"),
     Check("customer_single_current_version",
-          """SELECT count(*) FROM (SELECT customer_id FROM dw.dim_customer
-             GROUP BY customer_id HAVING count(*) FILTER (WHERE is_current) <> 1) x""",
+          """SELECT COUNT(*) FROM (SELECT customer_unique_id FROM dw.dim_customer GROUP BY customer_unique_id
+             HAVING SUM(CAST(is_current AS INT)) <> 1) x""",
           lambda v: v == 0, description="SCD2: exactly one current row per customer"),
     Check("customer_no_overlapping_versions",
-          """SELECT count(*) FROM dw.dim_customer a JOIN dw.dim_customer b
-               ON a.customer_id = b.customer_id AND a.customer_key < b.customer_key
+          """SELECT COUNT(*) FROM dw.dim_customer a JOIN dw.dim_customer b
+               ON a.customer_unique_id = b.customer_unique_id AND a.customer_key < b.customer_key
               AND a.valid_from < b.valid_to AND b.valid_from < a.valid_to""",
           lambda v: v == 0, description="SCD2: validity windows do not overlap"),
-    Check("product_unique_business_key",
-          "SELECT count(*) - count(DISTINCT product_id) FROM dw.dim_product",
+    Check("state_dimension_complete",
+          "SELECT COUNT(*) FROM dw.dim_state",
+          lambda v: v == 27, description="26 states + Federal District scraped"),
+    Check("customer_state_known",
+          """SELECT COUNT(*) FROM dw.dim_customer c
+             WHERE NOT EXISTS (SELECT 1 FROM dw.dim_state s WHERE s.state_code = c.state)""",
+          lambda v: v == 0, description="every customer state exists in dim_state"),
+    Check("amazon_review_orphans",
+          """SELECT COUNT(*) FROM dw.fact_amazon_review r
+             WHERE NOT EXISTS (SELECT 1 FROM dw.dim_amazon_product p
+                               WHERE p.amazon_product_key = r.amazon_product_key)""",
           lambda v: v == 0),
-    Check("product_price_present",
-          "SELECT count(*) FROM dw.dim_product WHERE list_price IS NULL",
-          lambda v: v == 0, description="every product has a price (imputed if missing)"),
-    Check("product_imputed_price_ratio",
-          "SELECT coalesce(avg(price_imputed::int), 0) FROM dw.dim_product",
-          lambda v: v <= 0.10, severity="warning"),
-    Check("customer_missing_email_ratio",
-          "SELECT coalesce(avg((email IS NULL)::int), 0) FROM dw.dim_customer WHERE is_current",
-          lambda v: v <= 0.10, severity="warning"),
-    Check("sales_pending_payment_ratio",
-          "SELECT coalesce(avg((payment_status = 'pending')::int), 0) FROM dw.fact_sales",
+    # --- warnings: plausibility of real-world data ------------------------------------
+    Check("order_payment_mismatch_ratio",
+          """SELECT ISNULL(AVG(CASE WHEN ABS(o.total - o.paid) > 0.05 * o.total THEN 1.0 ELSE 0 END), 0)
+             FROM (SELECT order_id, SUM(item_total) AS total, MAX(order_paid_amount) AS paid
+                   FROM dw.fact_sales WHERE order_paid_amount IS NOT NULL GROUP BY order_id) o""",
           lambda v: v <= 0.05, severity="warning",
-          description="share of order lines without a payment record"),
-    Check("payment_amount_mismatch_orders",
-          """SELECT count(*) FROM (
-               SELECT f.order_id, sum(f.net_amount) AS order_total
-               FROM dw.fact_sales f GROUP BY f.order_id) o
-             JOIN (SELECT order_id, max(amount) AS paid FROM staging.payments
-                   WHERE payment_status = 'success' GROUP BY order_id) p USING (order_id)
-             WHERE abs(o.order_total - p.paid) > 0.05 * greatest(o.order_total, 1)""",
-          lambda v: v <= 25, severity="warning",
-          description="orders whose paid amount differs >5% from the order total"),
+          description="orders whose payments differ >5% from items + freight"),
+    Check("product_unknown_category_ratio",
+          "SELECT ISNULL(AVG(CASE WHEN category = 'Unknown' THEN 1.0 ELSE 0 END), 0) FROM dw.dim_product",
+          lambda v: v <= 0.03, severity="warning"),
+    Check("sales_without_review_ratio",
+          "SELECT ISNULL(AVG(CASE WHEN review_score IS NULL THEN 1.0 ELSE 0 END), 0) FROM dw.fact_sales",
+          lambda v: v <= 0.05, severity="warning"),
+    Check("amazon_missing_price_ratio",
+          "SELECT ISNULL(AVG(CASE WHEN price_usd IS NULL THEN 1.0 ELSE 0 END), 0) FROM dw.dim_amazon_product",
+          lambda v: v <= 0.90, severity="warning",
+          description="Amazon metadata often has no price - informational"),
 ]
 
 
-def run_quality_checks(run_id: str, engine: Engine | None = None,
-                       checks: list[Check] | None = None) -> dict:
+def run_quality_checks(run_id: str, engine: Engine | None = None, checks: list[Check] | None = None) -> dict:
     engine = engine or get_engine()
     checks = checks or CHECKS
     results = []
@@ -103,9 +114,9 @@ def run_quality_checks(run_id: str, engine: Engine | None = None,
             value = float(conn.execute(text(chk.sql)).scalar() or 0)
             ok = bool(chk.passes(value))
             results.append({"run_id": run_id, "check_name": chk.name, "severity": chk.severity,
-                            "passed": ok, "observed_value": value, "details": chk.description})
+                            "passed": ok, "observed_value": round(value, 4), "details": chk.description})
             level = log.info if ok else (log.error if chk.severity == "error" else log.warning)
-            level("DQ %-34s %-7s observed=%s", chk.name, "PASS" if ok else "FAIL", round(value, 4))
+            level("DQ %-42s %-5s observed=%s", chk.name, "PASS" if ok else "FAIL", round(value, 4))
 
     with engine.begin() as conn:
         conn.execute(text("DELETE FROM etl.dq_results WHERE run_id = :r"), {"r": run_id})

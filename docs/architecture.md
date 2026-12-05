@@ -4,80 +4,94 @@
 
 ```mermaid
 flowchart LR
-    subgraph Sources
-        CSV1[/"customers_batch_NNN.csv"/]
-        CSV2[/"orders_batch_NNN.csv"/]
-        JSON[/"transactions_batch_NNN.json<br/>(nested payment export)"/]
-        API["Product REST API<br/>/api/v1/products (paginated)"]
-        WEB["Product website<br/>/catalog/page/N (robots.txt allows)"]
+    subgraph Sources["Real data sources"]
+        HF1["Hugging Face<br/>bulutttt/olist-raw-data<br/>(Olist: 100k real orders)"]
+        HF2["Hugging Face<br/>McAuley-Lab/Amazon-Reviews-2023<br/>(All_Beauty, streamed JSONL)"]
+        WIKI["Wikipedia<br/>Federative units of Brazil<br/>(robots.txt checked)"]
     end
 
-    subgraph Airflow["Airflow DAG: ecommerce_etl_pipeline (LocalExecutor)"]
+    subgraph Landing["data/ (local file landing zone)"]
+        RAW[("source/olist<br/>raw CSV cache")]
+        LAND[("landing/olist/YYYY_MM<br/>orders.csv, order_items.csv,<br/>customers.csv, reviews.csv,<br/>payments.json")]
+        WORK[("work/&lt;run_id&gt;/*.parquet<br/>stage hand-off")]
+    end
+
+    subgraph Airflow["Airflow DAG: ecommerce_etl_pipeline"]
         direction LR
-        I[init_schema] --> E[extract] --> V[validate] --> T[transform] --> L[load] --> Q[quality_check] --> F[finalize_run]
+        I[init_schema] --> EO[extract_olist] & EA[extract_amazon] & ES[scrape_states]
+        EO & EA & ES --> V[validate] --> T[transform] --> L[load] --> Q[quality_check] --> F[finalize_run]
     end
 
-    subgraph Work["data/work/&lt;run_id&gt; (parquet hand-off)"]
-        RAW[(raw_*)] --> VAL[(valid_*)] --> CLEAN[(*_clean)]
-    end
-
-    subgraph PG["PostgreSQL warehouse (ecommerce_dw)"]
-        STG[(staging.batch_*<br/>staging.payments)]
-        DW[(dw: star schema<br/>fact_sales + 3 dims)]
+    subgraph MSSQL["Microsoft SQL Server 2022 - ecommerce_dw"]
+        STG[(staging.batch_*)]
+        DW[(dw: fact_sales + dim_customer SCD2,<br/>dim_product, dim_seller, dim_date, dim_state<br/>+ Amazon benchmark area)]
         VIEWS[[dw.vw_* analytical views]]
         META[(etl: pipeline_runs, file_registry,<br/>rejected_records, dq_results)]
     end
 
-    CSV1 & CSV2 & JSON --> E
-    API -- requests + retry/backoff --> E
-    WEB -- BeautifulSoup --> E
-    E --> RAW
-    V --> VAL
+    HF1 -- HTTP download --> RAW -- monthly replay --> LAND --> EO
+    HF2 -- HTTP streaming, ETag change detection --> EA
+    WIKI -- requests + BeautifulSoup --> ES
+    EO & EA & ES --> WORK
     V -- quarantined rows --> META
-    T --> CLEAN
-    L --> STG --> DW --> VIEWS
+    L --> STG -- MERGE / SCD2 --> DW --> VIEWS --> BI["Analysts / BI / SSMS"]
     L -- processed files --> META
     Q -- check results --> META
-    VIEWS --> BI["Analysts / BI tools"]
 ```
+
+## Data sources
+
+| Source | What | How it is ingested | Format |
+|---|---|---|---|
+| **Olist Brazilian E-Commerce** (Hugging Face `bulutttt/olist-raw-data`) | ~99k real orders (Sep 2016 – Oct 2018): customers, orders, items, payments, reviews, products, sellers, category translation | Downloaded once over HTTPS, then *replayed* as monthly batches into `data/landing/olist/YYYY_MM/` (payments are delivered as nested JSON documents) | CSV + JSON |
+| **Amazon Reviews 2023** (McAuley Lab, Hugging Face `McAuley-Lab/Amazon-Reviews-2023`) | Real Amazon product metadata and customer reviews, category `All_Beauty` | Streamed line by line over HTTPS (first `AMAZON_MAX_PRODUCTS` products / `AMAZON_MAX_REVIEWS` reviews); remote ETag stored in the file registry so an unchanged source is skipped | JSON Lines |
+| **Wikipedia** – Federative units of Brazil | State name, code, capital, area, population, HDI | `robots.txt` checked with `urllib.robotparser`, page fetched with a descriptive User-Agent, table parsed with BeautifulSoup + `pandas.read_html` | HTML |
+
+Why not scrape amazon.com? Amazon's conditions of use and `robots.txt` forbid automated scraping and the
+site actively blocks bots. The Amazon Reviews 2023 dataset is the published, permitted way to work with
+real Amazon product and review data.
 
 ## Stage responsibilities
 
-| Stage | Module | What it does | Fails when |
+| Task | Module | What it does | Fails when |
 |---|---|---|---|
-| init_schema | `etl/db.py` + `sql/0*.sql` | Creates schemas, tables, indexes, views (idempotent); opens a row in `etl.pipeline_runs` | DB unreachable (retried 5x inside, 3x by Airflow) |
-| extract | `etl/extract.py` | Finds **new** source files (name+MD5 not in `etl.file_registry`), takes the oldest `ETL_MAX_BATCHES_PER_RUN` batches; reads CSV/JSON as text; calls the paginated API; scrapes the catalog after checking `robots.txt` | API/website down after HTTP retries |
-| validate | `etl/validate.py` | Schema contract check per dataset; row rules (missing keys, bad dates, negative quantity, unknown product/customer, bad amounts); quarantines bad rows to CSV + `etl.rejected_records` | Missing column, or reject ratio > `ETL_MAX_REJECT_RATIO` (10%) |
-| transform | `etl/transform.py` | Typing, trimming, case/format standardisation, country/payment/status mapping, phone → E.164, de-duplication, price imputation, 3 Pandas joins (products⋈website, sales⋈customers, sales⋈latest payment), measures, `date_key`, SCD hashes | Unexpected exception |
-| load | `etl/load.py` | **One transaction**: staging tables → dim_date gaps → dim_product (SCD1 upsert) → dim_customer (SCD2) → payments upsert → fact_sales upsert → payment refresh → register files | Any SQL error → full rollback, files stay "new" |
-| quality_check | `etl/quality.py` | 13 SQL checks (completeness, reconciliation, referential integrity, SCD2 integrity, business rules) stored in `etl.dq_results` | Any `error`-severity check fails |
-| finalize_run | DAG | Marks the run `success` with the XCom stats of every stage | – |
+| init_schema | `etl/db.py`, `sql/0*.sql` | `CREATE DATABASE` if needed, then schemas, tables, indexes, views (idempotent T-SQL split on `GO`); opens the run in `etl.pipeline_runs` | SQL Server unreachable (retried) |
+| extract_olist | `etl/sources/olist.py` | downloads Olist (first time), lands monthly batches, picks the oldest `ETL_MAX_BATCHES_PER_RUN` months whose files are not in `etl.file_registry`; reads master data snapshots | Hugging Face down after retries |
+| extract_amazon | `etl/sources/amazon.py` | compares the remote ETag with the registry; streams products and matching reviews only when the source changed | Hugging Face down after retries |
+| scrape_states | `etl/sources/wikipedia.py` | robots.txt check, page fetch, table parsing | robots.txt disallows / table layout changed |
+| validate | `etl/validate.py` | schema contract per dataset (11 datasets); 33 row rules (IDs, references between orders/items/payments/reviews, prices, scores, states…); quarantine to CSV + `etl.rejected_records` | missing column, or reject ratio > `ETL_MAX_REJECT_RATIO` |
+| transform | `etl/transform.py` | typing, accent/case normalisation, de-duplication, category translation join, order-level payment & review aggregation, 4 joins into the sales grain, delivery metrics, SCD hashes | unexpected exception |
+| load | `etl/load.py` | **one transaction**: `staging.batch_*` → dim_date gaps → `MERGE` dim_state / dim_product / dim_seller → SCD2 dim_customer → `MERGE` fact_sales → Amazon dims/facts → file registry | any SQL error → rollback, batch retried |
+| quality_check | `etl/quality.py` | 16 SQL checks stored in `etl.dq_results` | any `error` check fails |
+| finalize_run | DAG | marks the run `success` with the XCom stats of every task | – |
 
-## Incremental / append-based loading
+## Incremental loading
 
-* **File level** – `etl.file_registry` stores `file_name + checksum`. A re-run never re-reads a loaded file; a *corrected* file (same name, new checksum) is picked up again.
-* **Row level** – every target uses an upsert on its business key, so re-processing is idempotent:
-  * `fact_sales` – `ON CONFLICT (order_id, line_number) DO UPDATE … WHERE values changed` (late status changes such as *shipped → delivered/returned* update the existing row).
-  * `dim_product` – SCD Type 1, overwrite only when the attribute hash changed.
-  * `dim_customer` – SCD Type 2: when the attribute hash changes, the current version is closed (`valid_to`, `is_current = false`) and a new version is inserted. Facts are linked to the version valid **on the order date**.
-  * `staging.payments` – keeps the full payment history; fact payment columns are refreshed from it, so a payment arriving in a later batch than its order is still attached.
-* **Atomicity** – the whole load is one transaction; if it fails nothing is committed and the batch is retried.
+* **File level** – `etl.file_registry` stores each landed file (`olist/2017_03/orders.csv`) with its MD5,
+  each master-data snapshot, the Amazon source version (ETags + caps) and the scraped table hash.
+  A run only processes new or changed entries.
+* **Row level** – every target is written with `MERGE` (or `INSERT … WHERE NOT EXISTS`) on its business key,
+  so re-processing a batch never duplicates data.
+* **SCD Type 2** – `dim_customer` keeps every address of a person (`customer_unique_id`). When the
+  address hash changes, the current version is closed and a new one inserted; each sale points to
+  the version that was valid **at purchase time** (`OUTER APPLY` on the validity window).
+* **Atomicity** – the whole load is one transaction.
 
 ## Error handling & observability
 
-* HTTP: `requests` session with `urllib3.Retry` (3 retries, exponential backoff, on 429/5xx). Try it with `MOCK_API_FAIL_RATE=0.3`.
-* DB: `@retry` decorator around schema creation; `pool_pre_ping` on the engine.
-* Airflow: `retries=3`, exponential backoff up to 10 min, `execution_timeout=30m`, `max_active_runs=1`; `on_retry_callback` logs, `on_failure_callback` records the error in `etl.pipeline_runs`.
-* Logging: every module logs through the `etl.*` logger (shown in the Airflow task log).
-* Monitoring view: `etl.vw_run_summary` (status, duration, stats, DQ failures, rejected rows per run).
+* HTTP: `urllib3.Retry` (3 retries, exponential backoff, on 429/5xx), timeouts, atomic downloads (`.part` + rename).
+* SQL Server bootstrap: `@retry` with backoff while the container starts; `pool_pre_ping`.
+* Airflow: retries with exponential backoff (extract tasks 3, data checks 1), `execution_timeout`,
+  `max_active_runs=1`, `on_retry_callback` logging, `on_failure_callback` writing the error to `etl.pipeline_runs`.
+* Logging: `etl.*` loggers in every module, visible in the Airflow task logs.
+* Monitoring view: `etl.vw_run_summary`.
 
 ## Deployment (Docker Compose)
 
-| Service | Image | Port (host) | Purpose |
+| Service | Image | Host port | Purpose |
 |---|---|---|---|
-| airflow-webserver | built from `Dockerfile` | 8080 | Airflow UI |
-| airflow-scheduler | built from `Dockerfile` | – | runs tasks (LocalExecutor) |
-| airflow-init | built from `Dockerfile` | – | `airflow db migrate` + admin user |
-| airflow-db | postgres:16 | – | Airflow metadata |
-| warehouse-db | postgres:16 | 5433 (`WAREHOUSE_PORT`) | the data warehouse |
-| product-api | python:3.11-slim | 8000 | mock REST API + catalog website |
+| warehouse-db | mcr.microsoft.com/mssql/server:2022-latest | 14330 (`WAREHOUSE_PORT`) | the data warehouse |
+| airflow-webserver | built from `Dockerfile` (Airflow 2.10.5 + pymssql) | 8080 | Airflow UI |
+| airflow-scheduler | same | – | runs tasks (LocalExecutor, parallel extracts) |
+| airflow-init | same | – | `airflow db migrate` + admin user |
+| airflow-db | postgres:16 | – | Airflow's own metadata DB (not the warehouse) |

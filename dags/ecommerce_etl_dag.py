@@ -1,14 +1,17 @@
-"""Airflow DAG: E-commerce data integration & analytics pipeline.
+"""Airflow DAG: E-commerce data integration & analytics pipeline (SQL Server warehouse).
 
-init_schema >> extract >> validate >> transform >> load >> quality_check >> finalize_run
+                  ┌─ extract_olist   (Hugging Face: Olist CSV + JSON monthly batches) ─┐
+    init_schema ──┼─ extract_amazon  (Hugging Face: Amazon Reviews 2023, streamed)    ─┼─► validate
+                  └─ scrape_states   (Wikipedia, robots.txt honoured)                 ─┘
+    validate ─► transform ─► load ─► quality_check ─► finalize_run
 
-* Each task calls one stage function from ``etl.pipeline``; the Airflow ``run_id`` is
-  the pipeline run id, so every artefact (work files, rejects, DQ results, file
-  registry rows) can be traced back to the DAG run that produced it.
-* Retries with exponential backoff are configured for every task. Stages are
-  idempotent (load is a single transaction + upserts), so a retry is always safe.
-* When a task fails for good, ``on_failure_callback`` marks the run as failed in
-  ``etl.pipeline_runs`` with the error message.
+* Each task calls one stage function from ``etl.pipeline``. The Airflow ``run_id`` is the
+  pipeline run id, so every artefact (work files, rejects, DQ results, file registry rows)
+  traces back to the DAG run that produced it.
+* Extract tasks hit the network: more retries with exponential backoff. Validation and
+  quality failures are about the data, so they get one retry only.
+* Stages are idempotent (single-transaction load + MERGE), so retries are always safe.
+* ``on_failure_callback`` records the error in ``etl.pipeline_runs``.
 """
 from __future__ import annotations
 
@@ -20,7 +23,9 @@ from airflow.operators.python import PythonOperator
 
 log = logging.getLogger("airflow.task")
 
-STAGE_TASKS = ["extract", "validate", "transform", "load", "quality"]
+XCOM_TASKS = {"extract_olist": "extract_olist", "extract_amazon": "extract_amazon",
+              "scrape_states": "extract_states", "validate": "validate", "transform": "transform",
+              "load": "load", "quality_check": "quality"}
 
 
 def run_stage(stage: str, **context) -> dict:
@@ -30,17 +35,17 @@ def run_stage(stage: str, **context) -> dict:
     log.info("Running stage '%s' for run_id=%s (try %s)", stage, run_id, context["ti"].try_number)
     result = STAGES[stage](run_id)
     log.info("Stage '%s' result: %s", stage, result)
-    return result  # pushed to XCom -> visible in the UI and used by finalize_run
+    return result  # pushed to XCom -> visible in the UI and collected by finalize_run
 
 
 def finalize_run(**context) -> dict:
     from etl import db
 
     ti = context["ti"]
-    stats = {t: ti.xcom_pull(task_ids=t if t != "quality" else "quality_check") for t in STAGE_TASKS}
+    stats = {task: ti.xcom_pull(task_ids=task) for task in XCOM_TASKS}
     db.finish_run(context["run_id"], "success", stats)
     log.info("Pipeline run %s finished successfully", context["run_id"])
-    return stats
+    return {"status": "success"}
 
 
 def on_failure(context) -> None:
@@ -65,38 +70,41 @@ def on_retry(context) -> None:
 default_args = {
     "owner": "data-engineering",
     "depends_on_past": False,
-    "retries": 3,
+    "retries": 2,
     "retry_delay": timedelta(seconds=30),
     "retry_exponential_backoff": True,
     "max_retry_delay": timedelta(minutes=10),
-    "execution_timeout": timedelta(minutes=30),
+    "execution_timeout": timedelta(minutes=45),
     "on_failure_callback": on_failure,
     "on_retry_callback": on_retry,
 }
 
+
+def _task(task_id: str, stage: str, **kwargs) -> PythonOperator:
+    return PythonOperator(task_id=task_id, python_callable=run_stage, op_kwargs={"stage": stage}, **kwargs)
+
+
 with DAG(
     dag_id="ecommerce_etl_pipeline",
-    description="Extract -> Validate -> Transform -> Load -> Quality Check into the sales star schema",
+    description="Olist + Amazon + Wikipedia -> Validate -> Transform -> SQL Server star schema -> DQ",
     default_args=default_args,
     schedule="@daily",
     start_date=datetime(2026, 1, 1),
     catchup=False,
     max_active_runs=1,  # incremental loads must not overlap
-    tags=["ecommerce", "etl", "star-schema"],
+    tags=["ecommerce", "etl", "sql-server", "star-schema"],
     doc_md=__doc__,
 ) as dag:
-    init_schema = PythonOperator(task_id="init_schema", python_callable=run_stage,
-                                 op_kwargs={"stage": "init"})
-    extract = PythonOperator(task_id="extract", python_callable=run_stage,
-                             op_kwargs={"stage": "extract"})
-    validate = PythonOperator(task_id="validate", python_callable=run_stage,
-                              op_kwargs={"stage": "validate"}, retries=1)  # bad data won't fix itself
-    transform = PythonOperator(task_id="transform", python_callable=run_stage,
-                               op_kwargs={"stage": "transform"})
-    load = PythonOperator(task_id="load", python_callable=run_stage,
-                          op_kwargs={"stage": "load"})
-    quality_check = PythonOperator(task_id="quality_check", python_callable=run_stage,
-                                   op_kwargs={"stage": "quality"}, retries=1)
+    init_schema = _task("init_schema", "init", retries=5)
+    extracts = [
+        _task("extract_olist", "extract_olist", retries=3),
+        _task("extract_amazon", "extract_amazon", retries=3),
+        _task("scrape_states", "extract_states", retries=3),
+    ]
+    validate = _task("validate", "validate", retries=1)        # bad data won't fix itself
+    transform = _task("transform", "transform")
+    load = _task("load", "load")
+    quality_check = _task("quality_check", "quality", retries=1)
     finalize = PythonOperator(task_id="finalize_run", python_callable=finalize_run)
 
-    init_schema >> extract >> validate >> transform >> load >> quality_check >> finalize
+    init_schema >> extracts >> validate >> transform >> load >> quality_check >> finalize
