@@ -68,3 +68,20 @@ def test_three_monthly_runs_then_noop(engine):
     before = scalar(engine, "SELECT CONCAT(COUNT(*), ':', SUM(price)) FROM dw.fact_sales")
     run_all("it_run_noop")
     assert scalar(engine, "SELECT CONCAT(COUNT(*), ':', SUM(price)) FROM dw.fact_sales") == before
+
+
+def test_dashboard_renders_on_loaded_warehouse(engine):
+    """Runs after the pipeline test: the Streamlit app renders every tab on the loaded warehouse."""
+    from streamlit.testing.v1 import AppTest
+
+    from dashboard import data
+    from etl.config import get_settings
+
+    os.environ["WAREHOUSE_DB_URL"] = get_settings().db_url
+    data.get_engine.cache_clear()
+    at = AppTest.from_file("../dashboard/app.py", default_timeout=120).run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert not at.error, [e.value for e in at.error]
+    assert len(at.tabs) == 6
+    labels = {mt.label: mt.value for mt in at.metric}
+    assert labels["Orders"] != "0" and labels["Revenue (R$)"] not in ("0", "0.00")

@@ -1,6 +1,7 @@
 # Full local stack:  cp .env.example .env && docker compose up -d --build
 #   Airflow UI      http://localhost:8080          (admin / admin - local dev only)
 #   SQL Server      localhost,14330  (SSMS / Azure Data Studio: user sa, password from .env)
+#   Dashboard       http://localhost:8501          (Streamlit)
 x-airflow-common: &airflow-common
   build: .
   image: ecommerce-etl-airflow:latest
@@ -51,6 +52,8 @@ services:
       ACCEPT_EULA: "Y"
       MSSQL_PID: Developer
       MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:-Etl_Local_2026x}
+      # cap SQL Server's buffer pool so it does not take all of the laptop's RAM
+      MSSQL_MEMORY_LIMIT_MB: ${MSSQL_MEMORY_LIMIT_MB:-2048}
     ports:
       - "${WAREHOUSE_PORT:-14330}:1433"
     volumes:
@@ -97,6 +100,23 @@ services:
       <<: *airflow-depends
       airflow-init:
         condition: service_completed_successfully
+    restart: unless-stopped
+
+  # Streamlit analytics dashboard (read-only on the warehouse views)
+  dashboard:
+    build:
+      context: .
+      dockerfile: dashboard/Dockerfile
+    image: ecommerce-dashboard:latest
+    environment:
+      WAREHOUSE_DB_URL: mssql+pymssql://sa:${MSSQL_SA_PASSWORD:-Etl_Local_2026x}@warehouse-db:1433/ecommerce_dw
+    ports:
+      - "${DASHBOARD_PORT:-8501}:8501"
+    volumes:
+      - ./dashboard:/app/dashboard
+    depends_on:
+      warehouse-db:
+        condition: service_healthy
     restart: unless-stopped
 
 volumes:

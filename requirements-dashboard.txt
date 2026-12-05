@@ -1,0 +1,6 @@
+# Dashboard image (dashboard/Dockerfile)
+pandas>=2.1
+SQLAlchemy>=1.4,<2.1
+pymssql>=2.2.8
+streamlit>=1.50
+plotly>=5.24

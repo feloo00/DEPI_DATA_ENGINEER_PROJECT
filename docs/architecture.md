@@ -95,3 +95,4 @@ real Amazon product and review data.
 | airflow-scheduler | same | – | runs tasks (LocalExecutor, parallel extracts) |
 | airflow-init | same | – | `airflow db migrate` + admin user |
 | airflow-db | postgres:16 | – | Airflow's own metadata DB (not the warehouse) |
+| dashboard | built from `dashboard/Dockerfile` (Streamlit + Plotly) | 8501 (`DASHBOARD_PORT`) | analytics dashboard on the `dw.vw_*` views |

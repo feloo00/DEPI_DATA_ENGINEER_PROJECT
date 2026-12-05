@@ -11,8 +11,8 @@ An automated, end-to-end batch pipeline built on **real public data**:
 
 The data is validated and cleaned with **Pandas** and loaded incrementally into a **Microsoft SQL Server
 2022** star schema with SCD Type 2, MERGE upserts, indexes and analytical views. **Apache Airflow**
-orchestrates the pipeline, **Docker Compose** runs it and **GitHub Actions** tests it against a real
-SQL Server.
+orchestrates the pipeline, a **Streamlit** dashboard presents the results, **Docker Compose** runs it
+all and **GitHub Actions** tests it against a real SQL Server.
 
 ```
                  ┌─ extract_olist  (Hugging Face CSV → monthly CSV/JSON batches)
@@ -38,6 +38,7 @@ init_schema ──►  ├─ extract_amazon (Hugging Face JSONL stream)        
 - [Data-quality checks](#data-quality-checks)
 - [Error handling, retries & logging](#error-handling-retries--logging)
 - [Example analytical queries](#example-analytical-queries)
+- [Analytics dashboard (Streamlit)](#analytics-dashboard-streamlit)
 - [Testing & CI/CD](#testing--cicd)
 - [Screenshots](#screenshots)
 - [Data licences & attribution](#data-licences--attribution)
@@ -68,7 +69,7 @@ flowchart LR
     V -. rejected rows .-> META
     L --> STG
     Q -. results .-> META
-    VW --> BI[SSMS / Power BI / analysts]
+    VW --> BI[Streamlit dashboard / SSMS]
 ```
 
 Stage-by-stage write-up: **[docs/architecture.md](docs/architecture.md)**. The ERD, indexes and view
@@ -82,6 +83,7 @@ catalogue are in **[docs/erd.md](docs/erd.md)**; column-level documentation and 
 | Hand-off between tasks | Parquet files in `data/work/<run_id>/` |
 | Storage | **Microsoft SQL Server 2022** with schemas `staging`, `dw` (star schema) and `etl` (metadata); driver `pymssql` via SQLAlchemy |
 | Orchestration | Apache Airflow 2.10 (LocalExecutor, parallel extract tasks) |
+| Presentation | Streamlit + Plotly dashboard on the `dw.vw_*` views |
 | Packaging / CI | Docker, Docker Compose, GitHub Actions (SQL Server service container) |
 
 ## Data sources
@@ -121,6 +123,7 @@ catalogue are in **[docs/erd.md](docs/erd.md)**; column-level documentation and 
 │   ├── 02_indexes.sql             15 indexes (covering, filtered unique)
 │   ├── 03_views.sql               11 analytical views
 │   └── analysis/sample_queries.sql
+├── dashboard/                     Streamlit dashboard (app.py, metrics.py, data.py, Dockerfile)
 ├── data/sample/olist/             real Olist subset (3 months, ~1,100 orders) for tests / offline runs
 ├── scripts/                       sample-data builder, DAG integrity check
 ├── tests/                         unit tests + end-to-end integration test on SQL Server
@@ -137,12 +140,13 @@ Requirements: Docker Desktop (or Docker Engine + Compose v2.24+), about 4 GB of 
 
 ```bash
 cp .env.example .env          # change MSSQL_SA_PASSWORD / ports here if needed
-docker compose up -d --build  # SQL Server 2022, Airflow (webserver + scheduler), Airflow metadata DB
+docker compose up -d --build  # SQL Server 2022, Airflow (webserver + scheduler), dashboard, Airflow metadata DB
 ```
 
 | What | Where |
 |---|---|
 | Airflow UI | http://localhost:8080 (user `admin`, password `admin`; local development only) |
+| Dashboard | http://localhost:8501 |
 | SQL Server warehouse | `localhost,14330`, login `sa`, password from `.env` (`MSSQL_SA_PASSWORD`), database `ecommerce_dw` |
 
 In the Airflow UI, un-pause **`ecommerce_etl_pipeline`** and trigger it. The first run downloads Olist
@@ -166,7 +170,8 @@ Useful settings in `.env`:
 | `AMAZON_CATEGORY` | `All_Beauty` | any category of Amazon Reviews 2023 |
 | `AMAZON_MAX_PRODUCTS` / `AMAZON_MAX_REVIEWS` | `20000` / `150000` | streaming caps |
 | `ETL_MAX_REJECT_RATIO` | `0.05` | validation fails if more than 5% of a dataset is rejected |
-| `WAREHOUSE_PORT` / `AIRFLOW_PORT` | `14330` / `8080` | host ports |
+| `WAREHOUSE_PORT` / `AIRFLOW_PORT` / `DASHBOARD_PORT` | `14330` / `8080` / `8501` | host ports |
+| `MSSQL_MEMORY_LIMIT_MB` | `2048` | RAM cap for SQL Server |
 
 ## Connecting with SSMS / Azure Data Studio
 
@@ -276,6 +281,26 @@ SELECT * FROM dw.vw_rating_benchmark ORDER BY stars;
 
 There are 16 more queries in [sql/analysis/sample_queries.sql](sql/analysis/sample_queries.sql).
 
+## Analytics dashboard (Streamlit)
+
+`docker compose up -d dashboard` serves it at **http://localhost:8501**. To run it without Docker:
+`streamlit run dashboard/app.py`, with `WAREHOUSE_DB_URL` set. It only reads the `dw.vw_*` and `etl.*` views.
+
+| Tab | What it shows |
+|---|---|
+| Overview | revenue, orders, customers, AOV, review score and late-delivery %, each compared with the previous period of the same length; monthly revenue and orders; payment mix; weekday pattern; repeat-customer rate |
+| Geography | map of revenue by state, revenue per 1,000 inhabitants (population scraped from Wikipedia), region table |
+| Products & sellers | top categories, late deliveries vs. review score per category, top sellers |
+| Delivery & satisfaction | review score by delivery time: about 4.4 ★ under a week, 2.2 ★ after 30 days; delivery days per state |
+| Amazon benchmark | Olist vs. Amazon star-rating distribution, Amazon reviews per year, best-rated Amazon products |
+| Pipeline health | Airflow runs, data-quality checks of the latest run, quarantined rows by rule |
+
+The sidebar filters (order month, customer region, product category) apply to the Olist tabs. All metric
+logic lives in `dashboard/metrics.py`, which is plain pandas with unit tests. The integration test renders
+the whole app on the freshly loaded warehouse with Streamlit's `AppTest`.
+
+![dashboard](docs/screenshots/dashboard_overview.jpg)
+
 ## Testing & CI/CD
 
 ```bash
@@ -287,8 +312,8 @@ RUN_INTEGRATION_TESTS=1 WAREHOUSE_DB_URL="mssql+pymssql://sa:<password>@127.0.0.
 `.github/workflows/ci.yml` runs on every push and pull request:
 
 1. **lint-and-unit-tests:** `ruff` plus the unit tests.
-2. **integration-tests:** a SQL Server 2022 service container runs the full pipeline on the sample data. It does three monthly runs (with real SCD2 address changes), then a re-run that must change nothing.
-3. **docker-and-dag:** builds the Airflow image, checks that the DAG imports with the expected dependencies, and validates the compose file.
+2. **integration-tests:** a SQL Server 2022 service container runs the full pipeline on the sample data. It does three monthly runs (with real SCD2 address changes), then a re-run that must change nothing, and then renders the dashboard.
+3. **docker-and-dag:** builds the Airflow and dashboard images, checks that the DAG imports with the expected dependencies, and validates the compose file.
 
 ## Screenshots
 
@@ -297,6 +322,8 @@ RUN_INTEGRATION_TESTS=1 WAREHOUSE_DB_URL="mssql+pymssql://sa:<password>@127.0.0.
 | DAG grid: successful incremental runs | ![grid](docs/screenshots/airflow_dag_grid.jpg) |
 | DAG graph: parallel extracts | ![graph](docs/screenshots/airflow_dag_graph.jpg) |
 | Task log: quality checks | ![log](docs/screenshots/airflow_task_log.jpg) |
+| Dashboard: overview | ![dashboard](docs/screenshots/dashboard_overview.jpg) |
+| Dashboard: delivery vs. satisfaction | ![delivery](docs/screenshots/dashboard_delivery.jpg) |
 
 ## Data licences & attribution
 
