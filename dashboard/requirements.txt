@@ -1,0 +1,7 @@
+# Streamlit Community Cloud (demo mode): reads it because it sits next to app.py.
+# No SQL Server driver: the hosted app always serves the Parquet snapshot in dashboard/snapshot/.
+pandas>=2.1
+pyarrow>=14
+SQLAlchemy>=1.4,<2.1
+streamlit>=1.50
+plotly>=5.24

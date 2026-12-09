@@ -2,11 +2,19 @@
 
 Every function returns a pandas DataFrame straight from the analytical views, so the
 dashboard never touches staging tables and needs nothing but SELECT rights.
+
+Demo mode: ``export_snapshot()`` saves the same frames as Parquet files in
+``dashboard/snapshot/``. ``load_all()`` falls back to them when SQL Server cannot be
+reached, so the dashboard can be hosted without the warehouse (e.g. Streamlit Cloud).
 """
 from __future__ import annotations
 
+import json
 import os
+from collections.abc import Callable
+from datetime import datetime, timezone
 from functools import lru_cache
+from pathlib import Path
 
 import pandas as pd
 from sqlalchemy import create_engine, text
@@ -103,3 +111,73 @@ def load_rejects(engine: Engine | None = None) -> pd.DataFrame:
     return _query("""
         SELECT dataset, reject_reasons, COUNT(*) AS rows_rejected
         FROM etl.rejected_records GROUP BY dataset, reject_reasons ORDER BY rows_rejected DESC""", engine)
+
+
+# ---------------------------------------------------------------- demo mode (Parquet snapshot)
+SNAPSHOT_DIR = Path(__file__).resolve().parent / "snapshot"
+META_FILE = "snapshot_meta.json"
+
+# everything the dashboard reads: name -> loader
+LOADERS: dict[str, Callable[..., pd.DataFrame]] = {
+    "sales": load_sales, "states": load_states, "benchmark": load_rating_benchmark,
+    "amazon_top": load_amazon_top, "amazon_year": load_amazon_by_year,
+    "runs": load_runs, "dq": load_latest_dq, "rejects": load_rejects,
+}
+
+
+def save_snapshot(frames: dict[str, pd.DataFrame], directory: Path = SNAPSHOT_DIR) -> dict:
+    """Write each frame to <directory>/<name>.parquet plus a small metadata file."""
+    directory.mkdir(parents=True, exist_ok=True)
+    for name, frame in frames.items():
+        frame.to_parquet(directory / f"{name}.parquet", index=False, compression="zstd")
+    meta = {"exported_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+            "rows": {name: int(len(frame)) for name, frame in frames.items()}}
+    (directory / META_FILE).write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    return meta
+
+
+def export_snapshot(directory: Path = SNAPSHOT_DIR, engine: Engine | None = None) -> dict:
+    """Read every dashboard frame from the warehouse and save it as a snapshot."""
+    return save_snapshot({name: loader(engine) for name, loader in LOADERS.items()}, directory)
+
+
+def snapshot_meta(directory: Path = SNAPSHOT_DIR) -> dict | None:
+    path = directory / META_FILE
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+
+def load_snapshot(directory: Path = SNAPSHOT_DIR) -> dict[str, pd.DataFrame]:
+    missing = [name for name in LOADERS if not (directory / f"{name}.parquet").exists()]
+    if missing:
+        raise FileNotFoundError(f"snapshot in {directory} is missing: {', '.join(missing)}")
+    return {name: pd.read_parquet(directory / f"{name}.parquet") for name in LOADERS}
+
+
+def load_all(mode: str | None = None, directory: Path = SNAPSHOT_DIR) -> tuple[dict[str, pd.DataFrame], str]:
+    """Return (frames, source) where source is "warehouse" or "snapshot".
+
+    mode (or env DASHBOARD_MODE): "warehouse" = SQL Server only, "snapshot" = files only,
+    "auto" (default) = SQL Server, falling back to the snapshot if it cannot be reached.
+    """
+    mode = (mode or os.getenv("DASHBOARD_MODE", "auto")).lower()
+    if mode not in {"auto", "warehouse", "snapshot"}:
+        raise ValueError(f"DASHBOARD_MODE must be auto, warehouse or snapshot, not {mode!r}")
+    if mode == "snapshot":
+        return load_snapshot(directory), "snapshot"
+    try:
+        return {name: loader() for name, loader in LOADERS.items()}, "warehouse"
+    except Exception:
+        if mode == "warehouse" or snapshot_meta(directory) is None:
+            raise
+        return load_snapshot(directory), "snapshot"
+
+
+if __name__ == "__main__":  # python -m dashboard.data export
+    import sys
+
+    if sys.argv[1:] != ["export"]:
+        sys.exit("usage: python -m dashboard.data export")
+    info = export_snapshot()
+    print(f"snapshot written to {SNAPSHOT_DIR} at {info['exported_at']}")
+    for table, rows in info["rows"].items():
+        print(f"  {table:<12} {rows:>8,} rows")

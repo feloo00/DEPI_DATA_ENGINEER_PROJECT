@@ -55,21 +55,14 @@ def delta(cur: float, prev: float | None, suffix: str = "%") -> str | None:
 
 
 # ---------------------------------------------------------------- cached data
-@st.cache_data(ttl=600, show_spinner="Loading sales from SQL Server…")
-def sales() -> pd.DataFrame:
-    return data.load_sales()
-
-
-@st.cache_data(ttl=600, show_spinner=False)
-def warehouse_extras() -> dict[str, pd.DataFrame]:
-    return {"states": data.load_states(), "benchmark": data.load_rating_benchmark(),
-            "amazon_top": data.load_amazon_top(), "amazon_year": data.load_amazon_by_year(),
-            "runs": data.load_runs(), "dq": data.load_latest_dq(), "rejects": data.load_rejects()}
+@st.cache_data(ttl=600, show_spinner="Loading data…")
+def load_data() -> tuple[dict[str, pd.DataFrame], str]:
+    return data.load_all()
 
 
 try:
-    df_all = sales()
-    extra = warehouse_extras()
+    extra, source = load_data()
+    df_all = extra["sales"]
 except Exception as exc:  # noqa: BLE001 - show a helpful message instead of a stack trace
     st.error("Cannot read the warehouse. Is SQL Server running and has the pipeline loaded data?")
     st.code("docker compose up -d warehouse-db\n"
@@ -114,6 +107,11 @@ df_prev = m.filter_sales(df_all, *prev_range, regions, categories) if prev_range
 st.title("E-Commerce Analytics")
 st.caption("Real Olist marketplace orders (Brazil) · Amazon Reviews 2023 benchmark · "
            "state data scraped from Wikipedia · served from the SQL Server star schema")
+if source == "snapshot":
+    meta = data.snapshot_meta() or {}
+    st.info(f"**Demo mode** – a snapshot of the SQL Server warehouse exported on "
+            f"{meta.get('exported_at', 'an earlier run')}. Run the pipeline locally for live data.",
+            icon="ℹ️")
 
 if df.empty:
     st.info("No orders match the filters.")

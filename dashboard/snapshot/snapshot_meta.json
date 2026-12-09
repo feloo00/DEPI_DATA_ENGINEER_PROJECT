@@ -1,0 +1,13 @@
+{
+  "exported_at": "2026-12-09 18:01 UTC",
+  "rows": {
+    "sales": 112650,
+    "states": 27,
+    "benchmark": 5,
+    "amazon_top": 15,
+    "amazon_year": 21,
+    "runs": 9,
+    "dq": 16,
+    "rejects": 4
+  }
+}

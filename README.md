@@ -124,6 +124,7 @@ catalogue are in **[docs/erd.md](docs/erd.md)**; column-level documentation and 
 │   ├── 03_views.sql               11 analytical views
 │   └── analysis/sample_queries.sql
 ├── dashboard/                     Streamlit dashboard (app.py, metrics.py, data.py, Dockerfile)
+│   └── snapshot/                  Parquet copy of the warehouse for demo mode / Streamlit Cloud
 ├── data/sample/olist/             real Olist subset (3 months, ~1,100 orders) for tests / offline runs
 ├── scripts/                       sample-data builder, DAG integrity check
 ├── tests/                         unit tests + end-to-end integration test on SQL Server
@@ -300,6 +301,23 @@ logic lives in `dashboard/metrics.py`, which is plain pandas with unit tests. Th
 the whole app on the freshly loaded warehouse with Streamlit's `AppTest`.
 
 ![dashboard](docs/screenshots/dashboard_overview.jpg)
+
+### Demo mode (hosting without SQL Server)
+
+`dashboard/snapshot/` holds a Parquet copy of everything the dashboard reads (~5 MB). When SQL Server
+cannot be reached, the app serves that snapshot and shows a **Demo mode** banner, so it can run anywhere,
+e.g. on Streamlit Community Cloud. `DASHBOARD_MODE` controls this: `auto` (default: warehouse, falling
+back to the snapshot), `warehouse` (never fall back) or `snapshot` (files only).
+
+Refresh the snapshot after a pipeline run:
+
+```bash
+python -m dashboard.data export
+```
+
+**Deploy on Streamlit Community Cloud:** push the repository, then at share.streamlit.io choose
+*Create app*, pick this repository and branch, set the main file to `dashboard/app.py`, and deploy.
+`dashboard/requirements.txt` holds the dependencies for the hosted app.
 
 ## Testing & CI/CD
 
